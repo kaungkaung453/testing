@@ -1,4 +1,25 @@
-*.log
+# System files
 .DS_Store
 Thumbs.db
+
+# Logs
+*.log
+
+# Temporary archives
+*.zip
+
+# Database backups
+database/*_backup.sql
+
+# Temporary testing scripts
 test_db.php
+test_csrf.php
+
+# Environment variables and local credentials
+.env
+.env.*
+!.env.example
+
+# Editor settings
+.vscode/
+.idea/
