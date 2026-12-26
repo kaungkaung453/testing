@@ -1,6 +1,7 @@
 <?php
 $pageTitle = 'Book Appointment';
 require_once __DIR__ . '/../includes/auth_guard.php';
+require_once __DIR__ . '/../includes/csrf.php';
 requireRole('customer');
 
 $customerId = (int) $_SESSION['user_id'];
@@ -29,17 +30,39 @@ $services = $servicesStmt->fetchAll();
 $allowedSlots = ['08:30', '09:30', '10:30', '13:30', '14:30', '15:30', '16:30'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $petId = (int) ($_POST['pet_id'] ?? 0);
+    verifyCsrf();
+    foreach ($_POST as $field => $value) {
+        if ($field === 'service_ids') {
+            continue;
+        }
+        if (!is_string($value) || str_contains($value, "\0")) {
+            http_response_code(400);
+            exit('Invalid form data. Please check your entries and try again.');
+        }
+    }
+    $rawId = $_POST['pet_id'] ?? '';
+    if (!(preg_match('/^[1-9][0-9]{0,9}$/D', $rawId) && $rawId <= 4294967295)) {
+        http_response_code(400);
+        exit('Invalid form data. Please check your entries and try again.');
+    }
+    $selectedServiceIds = $_POST['service_ids'] ?? [];
+    if (!is_array($selectedServiceIds) || !array_is_list($selectedServiceIds)) {
+        http_response_code(400);
+        exit('Invalid form data. Please check your entries and try again.');
+    }
+    foreach ($selectedServiceIds as $serviceId) {
+        if (!is_string($serviceId) || !(preg_match('/^[1-9][0-9]{0,9}$/D', $serviceId) && $serviceId <= 4294967295)) {
+            http_response_code(400);
+            exit('Invalid form data. Please check your entries and try again.');
+        }
+    }
+
+    $petId = (int) $rawId;
     $apptDate = trim($_POST['appt_date'] ?? '');
     $timeSlot = trim($_POST['time_slot'] ?? '');
-    $selectedServiceIds = $_POST['service_ids'] ?? [];
     $customerNotes = trim($_POST['customer_notes'] ?? '');
 
-    if (!is_array($selectedServiceIds)) {
-        $selectedServiceIds = [];
-    }
     $selectedServiceIds = array_values(array_unique(array_map('intval', $selectedServiceIds)));
-    $selectedServiceIds = array_filter($selectedServiceIds, static fn($id) => $id > 0);
 
     // Verify pet belongs to this customer
     $validPet = false;
@@ -109,12 +132,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $pdo->commit();
                 $success = 'Appointment booked successfully! Its status is now Pending.';
-                $_POST = [];
+                $petId = 0;
+                $apptDate = $timeSlot = $customerNotes = '';
+                $selectedServiceIds = [];
             } catch (Throwable $e) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
-                $error = 'Could not save appointment: ' . htmlspecialchars($e->getMessage());
+                logPawCareError('Booking failed', $e);
+                $error = 'Could not save the appointment. Please try again later.';
             }
         }
     }
@@ -149,6 +175,7 @@ require_once __DIR__ . '/../includes/header.php';
   </div>
 <?php else: ?>
   <form method="POST" action="" id="booking-form">
+    <?= csrfField() ?>
     <div class="row g-4">
       <div class="col-lg-8">
         <div class="card shadow-sm mb-4">
@@ -160,7 +187,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <select id="pet_id" name="pet_id" class="form-select" required>
                   <option value="">-- Choose a pet --</option>
                   <?php foreach ($pets as $pet): ?>
-                    <?php $selected = ((int) ($_POST['pet_id'] ?? 0) === (int) $pet['pet_id']) ? 'selected' : ''; ?>
+                    <?php $selected = (($petId ?? 0) === (int) $pet['pet_id']) ? 'selected' : ''; ?>
                     <option value="<?= (int) $pet['pet_id'] ?>" <?= $selected ?>>
                       <?= htmlspecialchars($pet['name']) ?> (<?= htmlspecialchars($pet['species']) ?>)
                     </option>
@@ -176,7 +203,7 @@ require_once __DIR__ . '/../includes/header.php';
                   name="appt_date"
                   class="form-control"
                   min="<?= htmlspecialchars((new DateTime('today'))->format('Y-m-d')) ?>"
-                  value="<?= htmlspecialchars($_POST['appt_date'] ?? '') ?>"
+                  value="<?= htmlspecialchars($apptDate ?? '') ?>"
                   required
                 >
               </div>
@@ -186,7 +213,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <select id="time_slot" name="time_slot" class="form-select" required>
                   <option value="">-- Choose time --</option>
                   <?php foreach ($allowedSlots as $slot): ?>
-                    <?php $selected = (($_POST['time_slot'] ?? '') === $slot) ? 'selected' : ''; ?>
+                    <?php $selected = (($timeSlot ?? '') === $slot) ? 'selected' : ''; ?>
                     <option value="<?= htmlspecialchars($slot) ?>" <?= $selected ?>><?= htmlspecialchars($slot) ?></option>
                   <?php endforeach; ?>
                 </select>
@@ -200,7 +227,7 @@ require_once __DIR__ . '/../includes/header.php';
           <div class="card-body">
             <div class="row g-3" role="group" aria-labelledby="services-title">
               <?php
-              $checkedIds = array_map('intval', $_POST['service_ids'] ?? []);
+              $checkedIds = $selectedServiceIds ?? [];
               foreach ($services as $srv):
                 $sid = (int) $srv['service_id'];
                 $isChecked = in_array($sid, $checkedIds, true) ? 'checked' : '';
@@ -240,7 +267,7 @@ require_once __DIR__ . '/../includes/header.php';
               rows="3"
               class="form-control"
               placeholder="Symptoms, vaccination history, or grooming requests..."
-            ><?= htmlspecialchars($_POST['customer_notes'] ?? '') ?></textarea>
+            ><?= htmlspecialchars($customerNotes ?? '') ?></textarea>
           </div>
         </div>
       </div>

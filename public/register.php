@@ -1,4 +1,3 @@
-
 <?php
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../includes/auth_guard.php';
@@ -132,9 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ) {
                 $errors[] = 'Unable to register with this email address.';
             } else {
-                error_log(
-                    'Registration error: ' . $e->getMessage()
-                );
+                logPawCareError('Registration failed', $e);
 
                 $errors[] = 'Registration failed. Please try again later.';
             }

@@ -5,11 +5,35 @@ Thumbs.db
 # Logs
 *.log
 
-# Temporary archives
+# Temporary files and editor backups
+/tmp/
+/temp/
+/temp.php
+/tmp.php
+*.tmp
+*.temp
+*.tmp.php
+*.temp.php
+*.swp
+*.swo
+*~
+*.bak
+*.backup
+*.orig
+*.old
+*.bak.php
+*.backup.php
 *.zip
 
 # Database backups
+/backups/
+/database/backups/
 database/*_backup.sql
+database/*_backup_*.sql
+database/backup*.sql
+database/*.dump
+database/*.sql.gz
+database/*.sql.bz2
 
 # Temporary testing scripts
 test_db.php
@@ -19,6 +43,7 @@ test_csrf.php
 .env
 .env.*
 !.env.example
+/config/db.local.php
 
 # Editor settings
 .vscode/

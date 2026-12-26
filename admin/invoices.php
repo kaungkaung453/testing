@@ -1,16 +1,34 @@
 <?php
 $pageTitle = 'Manage Invoices';
 require_once __DIR__ . '/../includes/auth_guard.php';
+require_once __DIR__ . '/../includes/csrf.php';
 requireRole('admin');
 
 $error = '';
 $success = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verifyCsrf();
+    foreach ($_POST as $field => $value) {
+        if (!is_string($value) || str_contains($value, "\0")) {
+            http_response_code(400);
+            exit('Invalid form data. Please check your entries and try again.');
+        }
+    }
     $action = $_POST['action'] ?? '';
+    if (!in_array($action, ['generate', 'mark_paid'], true)) {
+        http_response_code(400);
+        exit('Invalid form data. Please check your entries and try again.');
+    }
+    $rawId = $_POST[$action === 'generate' ? 'appt_id' : 'invoice_id'] ?? '';
+    if (!(preg_match('/^[1-9][0-9]{0,9}$/D', $rawId) && $rawId <= 4294967295)) {
+        http_response_code(400);
+        exit('Invalid form data. Please check your entries and try again.');
+    }
+
 
     if ($action === 'generate') {
-        $apptId = (int) ($_POST['appt_id'] ?? 0);
+        $apptId = (int) $rawId;
         if ($apptId <= 0) {
             $error = 'Invalid appointment selected.';
         } else {
@@ -81,13 +99,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         if ($pdo->inTransaction()) {
                             $pdo->rollBack();
                         }
-                        $error = 'Failed to generate invoice: ' . htmlspecialchars($e->getMessage());
+                        logPawCareError('Invoice generation failed', $e);
+                        $error = 'Could not generate the invoice. Please try again later.';
                     }
                 }
             }
         }
     } elseif ($action === 'mark_paid') {
-        $invoiceId = (int) ($_POST['invoice_id'] ?? 0);
+        $invoiceId = (int) $rawId;
         if ($invoiceId > 0) {
             $upd = $pdo->prepare("
                 UPDATE invoices
@@ -194,6 +213,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <td><?= htmlspecialchars($ra['pet_name']) ?></td>
                 <td class="text-end">
                   <form method="POST" action="" class="d-inline">
+                    <?= csrfField() ?>
                     <input type="hidden" name="action" value="generate">
                     <input type="hidden" name="appt_id" value="<?= (int) $ra['appt_id'] ?>">
                     <button type="submit" class="btn btn-primary btn-sm">Generate Invoice</button>
@@ -264,6 +284,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <td class="text-end">
                   <?php if (!$isPaid): ?>
                     <form method="POST" action="" class="d-inline">
+                      <?= csrfField() ?>
                       <input type="hidden" name="action" value="mark_paid">
                       <input type="hidden" name="invoice_id" value="<?= $iid ?>">
                       <button type="submit" class="btn btn-outline-success btn-sm">Mark Paid</button>

@@ -29,12 +29,33 @@ $vetsStmt = $pdo->query("
 $vets = $vetsStmt->fetchAll();
 $validVetIds = array_map(static fn($v) => (int) $v['user_id'], $vets);
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'update_appt') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
+    foreach ($_POST as $field => $value) {
+        if (!is_string($value) || str_contains($value, "\0")) {
+            http_response_code(400);
+            exit('Invalid form data. Please check your entries and try again.');
+        }
+    }
+    $action = $_POST['action'] ?? '';
+    if (!in_array($action, ['update_appt'], true)) {
+        http_response_code(400);
+        exit('Invalid form data. Please check your entries and try again.');
+    }
+    $rawId = $_POST['appt_id'] ?? '';
+    if (!(preg_match('/^[1-9][0-9]{0,9}$/D', $rawId) && $rawId <= 4294967295)) {
+        http_response_code(400);
+        exit('Invalid form data. Please check your entries and try again.');
+    }
+    $vetIdRaw = $_POST['vet_id'] ?? '';
+    if ($vetIdRaw !== '' && $vetIdRaw !== '0' && !(preg_match('/^[1-9][0-9]{0,9}$/D', $vetIdRaw) && $vetIdRaw <= 4294967295)) {
+        http_response_code(400);
+        exit('Invalid form data. Please check your entries and try again.');
+    }
 
-    $apptId = (int) ($_POST['appt_id'] ?? 0);
+
+    $apptId = (int) $rawId;
     $newStatus = trim($_POST['status'] ?? '');
-    $vetIdRaw = trim($_POST['vet_id'] ?? '');
 
     $newVetId = ($vetIdRaw === '' || $vetIdRaw === '0') ? null : (int) $vetIdRaw;
 

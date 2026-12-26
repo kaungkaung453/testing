@@ -36,9 +36,25 @@ function findOwnPet(PDO $pdo, int $petId, int $ownerId): ?array
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
-
+    foreach ($_POST as $field => $value) {
+        if (!is_string($value) || str_contains($value, "\0")) {
+            http_response_code(400);
+            exit('Invalid form data. Please check your entries and try again.');
+        }
+    }
     $action = $_POST['action'] ?? '';
-    $petId = (int) ($_POST['pet_id'] ?? 0);
+    if (!in_array($action, ['create', 'update', 'delete'], true)) {
+        http_response_code(400);
+        exit('Invalid form data. Please check your entries and try again.');
+    }
+    $rawId = $_POST['pet_id'] ?? '0';
+    if ($action === 'create' ? $rawId !== '0' : !(preg_match('/^[1-9][0-9]{0,9}$/D', $rawId) && $rawId <= 4294967295)) {
+        http_response_code(400);
+        exit('Invalid form data. Please check your entries and try again.');
+    }
+
+
+    $petId = (int) $rawId;
 
     if ($action === 'delete') {
         // Hide the pet instead of deleting it, because old appointments still use it
@@ -136,7 +152,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 } elseif (isset($_GET['edit'])) {
     // The Edit button opens this page with ?edit=<pet id>
-    $pet = findOwnPet($pdo, (int) $_GET['edit'], $ownerId);
+    $editId = $_GET['edit'];
+    $pet = is_string($editId) && preg_match('/^[1-9][0-9]{0,9}$/D', $editId) && $editId <= 4294967295
+        ? findOwnPet($pdo, (int) $editId, $ownerId)
+        : null;
 
     if ($pet === null) {
         $error = 'Pet not found.';

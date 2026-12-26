@@ -1,14 +1,33 @@
 <?php
 $pageTitle = 'Vet Appointments & Examinations';
 require_once __DIR__ . '/../includes/auth_guard.php';
+require_once __DIR__ . '/../includes/csrf.php';
 requireRole('vet');
 
 $vetId = (int) $_SESSION['user_id'];
 $error = '';
 $success = '';
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_exam') {
-    $apptId = (int) ($_POST['appt_id'] ?? 0);
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verifyCsrf();
+    foreach ($_POST as $field => $value) {
+        if (!is_string($value) || str_contains($value, "\0")) {
+            http_response_code(400);
+            exit('Invalid form data. Please check your entries and try again.');
+        }
+    }
+    $action = $_POST['action'] ?? '';
+    if (!in_array($action, ['save_exam'], true)) {
+        http_response_code(400);
+        exit('Invalid form data. Please check your entries and try again.');
+    }
+    $rawId = $_POST['appt_id'] ?? '';
+    if (!(preg_match('/^[1-9][0-9]{0,9}$/D', $rawId) && $rawId <= 4294967295)) {
+        http_response_code(400);
+        exit('Invalid form data. Please check your entries and try again.');
+    }
+
+    $apptId = (int) $rawId;
     $weightRaw = trim($_POST['weight_kg'] ?? '');
     $symptoms = trim($_POST['symptoms'] ?? '');
     $diagnosis = trim($_POST['diagnosis'] ?? '');
@@ -38,7 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_
     } else {
         $weightKg = null;
         if ($weightRaw !== '') {
-            if (!is_numeric($weightRaw) || (float) $weightRaw < 0) {
+            if (!is_numeric($weightRaw) || round((float) $weightRaw, 2) <= 0 || round((float) $weightRaw, 2) > 99999.99) {
                 $error = 'Weight must be a valid positive number.';
             } else {
                 $weightKg = number_format((float) $weightRaw, 2, '.', '');
@@ -139,7 +158,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
-                $error = 'Failed to save examination: ' . htmlspecialchars($e->getMessage());
+                logPawCareError('Examination save failed', $e);
+                $error = 'Could not save the examination. Please try again later.';
             }
         }
     }
@@ -229,6 +249,7 @@ require_once __DIR__ . '/../includes/header.php';
             <?php endif; ?>
 
             <form method="POST" action="">
+              <?= csrfField() ?>
               <input type="hidden" name="action" value="save_exam">
               <input type="hidden" name="appt_id" value="<?= $aid ?>">
 

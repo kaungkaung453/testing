@@ -1,14 +1,33 @@
 <?php
 $pageTitle = 'My Appointments';
 require_once __DIR__ . '/../includes/auth_guard.php';
+require_once __DIR__ . '/../includes/csrf.php';
 requireRole('customer');
 
 $customerId = (int) $_SESSION['user_id'];
 $error = '';
 $success = '';
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'cancel') {
-    $apptId = (int) ($_POST['appt_id'] ?? 0);
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verifyCsrf();
+    foreach ($_POST as $field => $value) {
+        if (!is_string($value) || str_contains($value, "\0")) {
+            http_response_code(400);
+            exit('Invalid form data. Please check your entries and try again.');
+        }
+    }
+    $action = $_POST['action'] ?? '';
+    if (!in_array($action, ['cancel'], true)) {
+        http_response_code(400);
+        exit('Invalid form data. Please check your entries and try again.');
+    }
+    $rawId = $_POST['appt_id'] ?? '';
+    if (!(preg_match('/^[1-9][0-9]{0,9}$/D', $rawId) && $rawId <= 4294967295)) {
+        http_response_code(400);
+        exit('Invalid form data. Please check your entries and try again.');
+    }
+
+    $apptId = (int) $rawId;
     if ($apptId > 0) {
         $cancelStmt = $pdo->prepare("
             UPDATE appointments
@@ -157,6 +176,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <td class="text-end">
                   <?php if (in_array($appt['status'], ['Pending', 'Confirmed'], true)): ?>
                     <form method="POST" action="" class="d-inline" onsubmit="return confirm('Cancel this appointment?');">
+                      <?= csrfField() ?>
                       <input type="hidden" name="action" value="cancel">
                       <input type="hidden" name="appt_id" value="<?= $aid ?>">
                       <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>

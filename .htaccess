@@ -1,0 +1,11 @@
+# Keep directory contents private while allowing direct application routes.
+Options -Indexes
+
+# URL restrictions do not affect PHP filesystem includes.
+RewriteEngine On
+RewriteRule ^(?:config|database|includes|tests|\.git)(?:/|$) - [F,NC]
+
+# Block metadata, internal documents, dumps and configuration backups anywhere.
+<FilesMatch "(?i)(^\.|~$|\.(?:md|markdown|pdf|docx?|sql|dump|bak|backup|old|orig|save|swp|zip|tar|gz|bz2|xz|7z|rar|ini|env|conf|config|ya?ml|toml|log|inc|phps|pem|key)$|^(?:config|settings|db)(?:\.[^.]+)*\.php$|^(?:composer\.(?:json|lock)|package(?:-lock)?\.json)$)">
+    Require all denied
+</FilesMatch>
