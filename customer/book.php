@@ -123,9 +123,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
-  <h3 class="mb-0">Book an Appointment</h3>
-  <a href="/vet-clinic/customer/appointments.php" class="btn btn-outline-secondary btn-sm">View My Appointments</a>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h3 class="mb-1">Book an Appointment</h3>
+    <div class="text-muted">Choose your pet, a time and the services you need.</div>
+  </div>
+  <a href="/vet-clinic/customer/appointments.php" class="btn btn-outline-secondary"><i class="bi bi-calendar-check me-1" aria-hidden="true"></i>View My Appointments</a>
 </div>
 
 <?php if ($error !== ''): ?>
@@ -145,49 +148,57 @@ require_once __DIR__ . '/../includes/header.php';
     <a href="/vet-clinic/customer/pets.php" class="alert-link ms-1">Go to My Pets</a>
   </div>
 <?php else: ?>
-  <div class="card shadow-sm">
-    <div class="card-body p-4">
-      <form method="POST" action="">
-        <div class="row g-3">
-          <div class="col-md-4">
-            <label class="form-label">Select Pet *</label>
-            <select name="pet_id" class="form-select" required>
-              <option value="">-- Choose a pet --</option>
-              <?php foreach ($pets as $pet): ?>
-                <?php $selected = ((int) ($_POST['pet_id'] ?? 0) === (int) $pet['pet_id']) ? 'selected' : ''; ?>
-                <option value="<?= (int) $pet['pet_id'] ?>" <?= $selected ?>>
-                  <?= htmlspecialchars($pet['name']) ?> (<?= htmlspecialchars($pet['species']) ?>)
-                </option>
-              <?php endforeach; ?>
-            </select>
-          </div>
+  <form method="POST" action="" id="booking-form">
+    <div class="row g-4">
+      <div class="col-lg-8">
+        <div class="card shadow-sm mb-4">
+          <div class="card-header bg-white fw-semibold">Pet, Date &amp; Time</div>
+          <div class="card-body">
+            <div class="row g-3">
+              <div class="col-md-4">
+                <label for="pet_id" class="form-label">Select Pet *</label>
+                <select id="pet_id" name="pet_id" class="form-select" required>
+                  <option value="">-- Choose a pet --</option>
+                  <?php foreach ($pets as $pet): ?>
+                    <?php $selected = ((int) ($_POST['pet_id'] ?? 0) === (int) $pet['pet_id']) ? 'selected' : ''; ?>
+                    <option value="<?= (int) $pet['pet_id'] ?>" <?= $selected ?>>
+                      <?= htmlspecialchars($pet['name']) ?> (<?= htmlspecialchars($pet['species']) ?>)
+                    </option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
 
-          <div class="col-md-4">
-            <label class="form-label">Preferred Date *</label>
-            <input
-              type="date"
-              name="appt_date"
-              class="form-control"
-              min="<?= htmlspecialchars((new DateTime('today'))->format('Y-m-d')) ?>"
-              value="<?= htmlspecialchars($_POST['appt_date'] ?? '') ?>"
-              required
-            >
-          </div>
+              <div class="col-md-4">
+                <label for="appt_date" class="form-label">Preferred Date *</label>
+                <input
+                  type="date"
+                  id="appt_date"
+                  name="appt_date"
+                  class="form-control"
+                  min="<?= htmlspecialchars((new DateTime('today'))->format('Y-m-d')) ?>"
+                  value="<?= htmlspecialchars($_POST['appt_date'] ?? '') ?>"
+                  required
+                >
+              </div>
 
-          <div class="col-md-4">
-            <label class="form-label">Time Slot *</label>
-            <select name="time_slot" class="form-select" required>
-              <option value="">-- Choose time --</option>
-              <?php foreach ($allowedSlots as $slot): ?>
-                <?php $selected = (($_POST['time_slot'] ?? '') === $slot) ? 'selected' : ''; ?>
-                <option value="<?= htmlspecialchars($slot) ?>" <?= $selected ?>><?= htmlspecialchars($slot) ?></option>
-              <?php endforeach; ?>
-            </select>
+              <div class="col-md-4">
+                <label for="time_slot" class="form-label">Time Slot *</label>
+                <select id="time_slot" name="time_slot" class="form-select" required>
+                  <option value="">-- Choose time --</option>
+                  <?php foreach ($allowedSlots as $slot): ?>
+                    <?php $selected = (($_POST['time_slot'] ?? '') === $slot) ? 'selected' : ''; ?>
+                    <option value="<?= htmlspecialchars($slot) ?>" <?= $selected ?>><?= htmlspecialchars($slot) ?></option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+            </div>
           </div>
+        </div>
 
-          <div class="col-12 mt-3">
-            <label class="form-label fw-semibold">Select Services *</label>
-            <div class="row g-2">
+        <div class="card shadow-sm mb-4">
+          <div class="card-header bg-white fw-semibold" id="services-title">Select Services *</div>
+          <div class="card-body">
+            <div class="row g-3" role="group" aria-labelledby="services-title">
               <?php
               $checkedIds = array_map('intval', $_POST['service_ids'] ?? []);
               foreach ($services as $srv):
@@ -195,47 +206,107 @@ require_once __DIR__ . '/../includes/header.php';
                 $isChecked = in_array($sid, $checkedIds, true) ? 'checked' : '';
               ?>
                 <div class="col-md-6">
-                  <label class="border rounded p-3 d-flex justify-content-between align-items-start gap-2 h-100 bg-white">
-                    <div class="form-check m-0">
-                      <input
-                        class="form-check-input"
-                        type="checkbox"
-                        name="service_ids[]"
-                        value="<?= $sid ?>"
-                        <?= $isChecked ?>
-                      >
-                      <span class="form-check-label fw-semibold"><?= htmlspecialchars($srv['name']) ?></span>
-                      <div class="small text-muted"><?= htmlspecialchars($srv['category']) ?></div>
+                  <label class="pc-service">
+                    <input
+                      class="form-check-input"
+                      type="checkbox"
+                      name="service_ids[]"
+                      value="<?= $sid ?>"
+                      data-name="<?= htmlspecialchars($srv['name']) ?>"
+                      data-price="<?= htmlspecialchars($srv['price']) ?>"
+                      <?= $isChecked ?>
+                    >
+                    <span class="flex-grow-1">
+                      <span class="d-block fw-semibold"><?= htmlspecialchars($srv['name']) ?></span>
+                      <span class="d-block small text-muted"><?= htmlspecialchars($srv['category']) ?></span>
                       <?php if (!empty($srv['description'])): ?>
-                        <div class="small text-secondary mt-1"><?= htmlspecialchars($srv['description']) ?></div>
+                        <span class="d-block small text-muted mt-1"><?= htmlspecialchars($srv['description']) ?></span>
                       <?php endif; ?>
-                    </div>
-                    <span class="badge bg-primary-subtle text-primary-emphasis fs-6">
-                      $<?= number_format((float) $srv['price'], 2) ?>
                     </span>
+                    <span class="fw-semibold">$<?= number_format((float) $srv['price'], 2) ?></span>
                   </label>
                 </div>
               <?php endforeach; ?>
             </div>
           </div>
+        </div>
 
-          <div class="col-12 mt-3">
-            <label class="form-label">Notes for Clinic / Veterinarian</label>
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <label for="customer_notes" class="form-label">Notes for Clinic / Veterinarian</label>
             <textarea
+              id="customer_notes"
               name="customer_notes"
-              rows="2"
+              rows="3"
               class="form-control"
               placeholder="Symptoms, vaccination history, or grooming requests..."
             ><?= htmlspecialchars($_POST['customer_notes'] ?? '') ?></textarea>
           </div>
+        </div>
+      </div>
 
-          <div class="col-12 mt-4">
-            <button type="submit" class="btn btn-primary px-4">Confirm Booking</button>
+      <div class="col-lg-4">
+        <div class="card shadow-sm pc-sticky">
+          <div class="card-header bg-white fw-semibold">New Appointment Summary</div>
+          <div class="card-body">
+            <dl class="row small mb-3">
+              <dt class="col-5 text-muted fw-normal">Pet</dt>
+              <dd class="col-7 mb-1 fw-semibold" id="sum-pet">Not chosen</dd>
+              <dt class="col-5 text-muted fw-normal">Date &amp; time</dt>
+              <dd class="col-7 mb-0 fw-semibold" id="sum-time">Not chosen</dd>
+            </dl>
+            <div class="small text-muted mb-2">Selected services</div>
+            <ul class="list-unstyled small mb-3" id="sum-services"></ul>
+            <div class="d-flex justify-content-between align-items-center border-top pt-3 mb-3">
+              <span class="text-muted">Total estimated</span>
+              <strong class="fs-5" id="sum-total">$0.00</strong>
+            </div>
+            <button type="submit" class="btn btn-primary w-100 py-2">Confirm Booking</button>
           </div>
         </div>
-      </form>
+      </div>
     </div>
-  </div>
+  </form>
+
+  <script>
+  // Keeps the summary the same as the form. The real prices are read again by PHP when saving.
+  const form = document.getElementById('booking-form');
+
+  function updateSummary() {
+    const pet = form.pet_id;
+    document.getElementById('sum-pet').textContent =
+      pet.value ? pet.options[pet.selectedIndex].text.trim() : 'Not chosen';
+
+    const time = [form.appt_date.value, form.time_slot.value].filter(Boolean).join(' at ');
+    document.getElementById('sum-time').textContent = time || 'Not chosen';
+
+    const list = document.getElementById('sum-services');
+    list.replaceChildren();
+    let total = 0;
+
+    form.querySelectorAll('input[type="checkbox"]:checked').forEach((box) => {
+      const price = Number(box.dataset.price);
+      total += price;
+
+      const row = document.createElement('li');
+      row.className = 'd-flex justify-content-between gap-2 mb-1';
+      const name = document.createElement('span');
+      name.textContent = box.dataset.name;
+      const cost = document.createElement('span');
+      cost.textContent = '$' + price.toFixed(2);
+      row.append(name, cost);
+      list.append(row);
+    });
+
+    if (!list.children.length) {
+      list.textContent = 'None yet';
+    }
+    document.getElementById('sum-total').textContent = '$' + total.toFixed(2);
+  }
+
+  form.addEventListener('change', updateSummary);
+  updateSummary();
+  </script>
 <?php endif; ?>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

@@ -145,147 +145,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1">
-
-    <title>Register - PawCare Clinic</title>
-
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
-          rel="stylesheet">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Register - PawCare Clinic</title>
+  <?php require __DIR__ . '/../includes/theme.php'; ?>
 </head>
+<body>
+<?php
+$authTab = 'register';
+require __DIR__ . '/../includes/auth_top.php';
+?>
 
-<body class="bg-light">
+          <?php if (!empty($errors)): ?>
+            <div class="alert alert-danger" role="alert">
+              <ul class="mb-0">
+                <?php foreach ($errors as $error): ?>
+                  <li><?= escapeHtml($error) ?></li>
+                <?php endforeach; ?>
+              </ul>
+            </div>
+          <?php endif; ?>
 
-<div class="container py-5">
-    <div class="row justify-content-center">
-        <div class="col-md-7 col-lg-5">
+          <form method="POST">
+            <?= csrfField() ?>
 
-            <div class="card shadow-sm border-0">
-                <div class="card-body p-4">
-
-                    <div class="text-center mb-4">
-                        <h2 class="fw-bold">PawCare Clinic</h2>
-                        <h5>Create Customer Account</h5>
-                        <p class="text-muted">
-                            Register to manage your pets
-                            and book appointments.
-                        </p>
-                    </div>
-
-                    <?php if (!empty($errors)): ?>
-                        <div class="alert alert-danger">
-                            <ul class="mb-0">
-                                <?php foreach ($errors as $error): ?>
-                                    <li><?= escapeHtml($error) ?></li>
-                                <?php endforeach; ?>
-                            </ul>
-                        </div>
-                    <?php endif; ?>
-
-                    <form method="POST">
-
-                        <?= csrfField() ?>
-
-                        <div class="mb-3">
-                            <label for="full_name" class="form-label">
-                                Full Name
-                            </label>
-
-                            <input type="text"
-                                   id="full_name"
-                                   name="full_name"
-                                   class="form-control"
-                                   maxlength="100"
-                                   minlength="2"
-                                   autocomplete="name"
-                                   value="<?= escapeHtml($fullName) ?>"
-                                   required>
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="email" class="form-label">
-                                Email Address
-                            </label>
-
-                            <input type="email"
-                                   id="email"
-                                   name="email"
-                                   class="form-control"
-                                   maxlength="120"
-                                   autocomplete="email"
-                                   value="<?= escapeHtml($email) ?>"
-                                   required>
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="phone" class="form-label">
-                                Phone Number (Optional)
-                            </label>
-
-                            <input type="tel"
-                                   id="phone"
-                                   name="phone"
-                                   class="form-control"
-                                   maxlength="25"
-                                   autocomplete="tel"
-                                   value="<?= escapeHtml($phone) ?>">
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="password" class="form-label">
-                                Password
-                            </label>
-
-                            <input type="password"
-                                   id="password"
-                                   name="password"
-                                   class="form-control"
-                                   minlength="8"
-                                   maxlength="72"
-                                   autocomplete="new-password"
-                                   required>
-
-                            <div class="form-text">
-                                Minimum 8 characters.
-                                Maximum 72 bytes.
-                            </div>
-                        </div>
-
-                        <div class="mb-4">
-                            <label for="confirm_password"
-                                   class="form-label">
-                                Confirm Password
-                            </label>
-
-                            <input type="password"
-                                   id="confirm_password"
-                                   name="confirm_password"
-                                   class="form-control"
-                                   minlength="8"
-                                   maxlength="72"
-                                   autocomplete="new-password"
-                                   required>
-                        </div>
-
-                        <button type="submit"
-                                class="btn btn-primary w-100">
-                            Create Account
-                        </button>
-
-                    </form>
-
-                    <div class="text-center mt-3">
-                        Already have an account?
-                        <a href="login.php">Sign In</a>
-                    </div>
-
-                </div>
+            <div class="mb-3">
+              <label for="full_name" class="form-label">Full Name</label>
+              <input type="text" id="full_name" name="full_name" class="form-control" maxlength="100" minlength="2" autocomplete="name" value="<?= escapeHtml($fullName) ?>" required>
             </div>
 
-        </div>
-    </div>
-</div>
+            <div class="mb-3">
+              <label for="email" class="form-label">Email Address</label>
+              <input type="email" id="email" name="email" class="form-control" maxlength="120" autocomplete="email" value="<?= escapeHtml($email) ?>" required>
+            </div>
 
+            <div class="mb-3">
+              <label for="phone" class="form-label">Phone Number (Optional)</label>
+              <input type="tel" id="phone" name="phone" class="form-control" maxlength="25" autocomplete="tel" value="<?= escapeHtml($phone) ?>">
+            </div>
+
+            <div class="mb-3">
+              <label for="password" class="form-label">Password</label>
+              <input type="password" id="password" name="password" class="form-control" minlength="8" maxlength="72" autocomplete="new-password" aria-describedby="passwordHelp" required>
+              <div id="passwordHelp" class="form-text">Minimum 8 characters. Maximum 72 bytes.</div>
+            </div>
+
+            <div class="mb-4">
+              <label for="confirm_password" class="form-label">Confirm Password</label>
+              <input type="password" id="confirm_password" name="confirm_password" class="form-control" minlength="8" maxlength="72" autocomplete="new-password" required>
+            </div>
+
+            <button type="submit" class="btn btn-primary w-100 py-2">Create Account</button>
+          </form>
+
+          <p class="mt-3 mb-0 text-center small">
+            Already have an account? <a href="/vet-clinic/public/login.php">Sign in</a>
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
 </body>
 </html>
