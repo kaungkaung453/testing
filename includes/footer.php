@@ -2,7 +2,7 @@
 
 <footer class="bg-white border-top py-3 mt-auto">
   <div class="container text-center text-muted small">
-    Veterinary Clinic &amp; Pet Care Website &middot; Group 3 Graduation Project
+    PawCare Clinic &middot; Group 3 Graduation Project
   </div>
 </footer>
 

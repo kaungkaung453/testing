@@ -156,113 +156,61 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
-
-    <title>Login - PawCare Clinic</title>
-
-    <link
-        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
-        rel="stylesheet">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login - PawCare Clinic</title>
+  <?php require __DIR__ . '/../includes/theme.php'; ?>
 </head>
+<body>
+<?php
+$authTab = 'login';
+require __DIR__ . '/../includes/auth_top.php';
+?>
 
-<body class="bg-light">
+          <?php if ($error !== ''): ?>
+            <div class="alert alert-danger" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div>
+          <?php endif; ?>
 
-<div class="container py-5">
-    <div class="row justify-content-center">
-        <div class="col-md-5">
+          <form method="POST" action="">
+            <?= csrfField() ?>
 
-            <div class="card shadow-sm">
-                <div class="card-body p-4">
-
-                    <h4 class="mb-3 text-center">
-                        Clinic Portal Login
-                    </h4>
-
-                    <?php if ($error !== ''): ?>
-
-                        <div class="alert alert-danger" role="alert">
-                            <?= htmlspecialchars(
-                                $error,
-                                ENT_QUOTES,
-                                'UTF-8'
-                            ) ?>
-                        </div>
-
-                    <?php endif; ?>
-
-                    <form method="POST" action="">
-
-                        <?= csrfField() ?>
-
-                        <div class="mb-3">
-
-                            <label for="email" class="form-label">
-                                Email Address
-                            </label>
-
-                            <input
-                                type="email"
-                                id="email"
-                                name="email"
-                                class="form-control"
-                                value="<?= htmlspecialchars(
-                                    $email,
-                                    ENT_QUOTES,
-                                    'UTF-8'
-                                ) ?>"
-                                maxlength="254"
-                                autocomplete="username"
-                                required>
-
-                        </div>
-
-                        <div class="mb-3">
-
-                            <label for="password" class="form-label">
-                                Password
-                            </label>
-
-                            <input
-                                type="password"
-                                id="password"
-                                name="password"
-                                class="form-control"
-                                autocomplete="current-password"
-                                required>
-
-                        </div>
-
-                        <button
-                            type="submit"
-                            class="btn btn-primary w-100">
-
-                            Sign In
-
-                        </button>
-
-                    </form>
-
-                    <hr>
-
-                    <p class="mb-0 text-center small">
-
-                        New pet owner?
-
-                        <a href="/vet-clinic/public/register.php">
-                            Create an account
-                        </a>
-
-                    </p>
-
-                </div>
+            <div class="mb-3">
+              <label for="email" class="form-label">Email Address</label>
+              <input type="email" id="email" name="email" class="form-control" value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>" placeholder="owner@example.com" maxlength="254" autocomplete="username" required>
             </div>
 
-        </div>
-    </div>
-</div>
+            <div class="mb-4">
+              <label for="password" class="form-label">Password</label>
+              <div class="input-group">
+                <input type="password" id="password" name="password" class="form-control" autocomplete="current-password" required>
+                <button type="button" id="showPassword" class="btn btn-outline-secondary" aria-label="Show password" aria-pressed="false">
+                  <i class="bi bi-eye" aria-hidden="true"></i>
+                </button>
+              </div>
+            </div>
 
+            <button type="submit" class="btn btn-primary w-100 py-2">Sign In to Your Account</button>
+          </form>
+
+          <p class="mt-3 mb-0 text-center small">
+            New to PawCare? <a href="/vet-clinic/public/register.php">Create an account</a>
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+// The eye button shows or hides the password
+const showPassword = document.getElementById('showPassword');
+showPassword.addEventListener('click', () => {
+  const field = document.getElementById('password');
+  const show = field.type === 'password';
+  field.type = show ? 'text' : 'password';
+  showPassword.setAttribute('aria-pressed', show);
+  showPassword.firstElementChild.className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+});
+</script>
 </body>
 </html>

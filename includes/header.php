@@ -3,45 +3,76 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-$pageTitle = $pageTitle ?? 'Veterinary Clinic & Pet Care';
+$pageTitle = $pageTitle ?? 'Pet Care & Veterinary Services';
 $role = $_SESSION['role'] ?? '';
 $fullName = $_SESSION['full_name'] ?? 'Guest';
+
+$portalNames = ['vet' => 'Vet Portal', 'admin' => 'Admin Portal'];
+
+// Menu for each role: address => [label, icon]
+$menus = [
+    'customer' => [
+        '/vet-clinic/customer/pets.php'         => ['My Pets', 'bi-heart-pulse'],
+        '/vet-clinic/customer/book.php'         => ['Book Appointment', 'bi-calendar-plus'],
+        '/vet-clinic/customer/appointments.php' => ['Appointments', 'bi-calendar-check'],
+        '/vet-clinic/customer/history.php'      => ['Medical History', 'bi-clipboard2-pulse'],
+    ],
+    'vet' => [
+        '/vet-clinic/vet/appointments.php' => ['Assigned Appointments', 'bi-calendar-check'],
+    ],
+    'admin' => [
+        '/vet-clinic/admin/appointments.php' => ['Appointments', 'bi-calendar-check'],
+        '/vet-clinic/admin/services.php'     => ['Services', 'bi-bandaid'],
+        '/vet-clinic/admin/invoices.php'     => ['Invoices', 'bi-receipt'],
+        '/vet-clinic/admin/reports.php'      => ['Clinic Reports', 'bi-graph-up'],
+    ],
+];
+$menu = $menus[$role] ?? [];
+$currentPath = $_SERVER['SCRIPT_NAME'] ?? '';
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><?= htmlspecialchars($pageTitle) ?> - VetClinic</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <title><?= htmlspecialchars($pageTitle) ?> - PawCare Clinic</title>
+  <?php require __DIR__ . '/theme.php'; ?>
 </head>
-<body class="bg-light d-flex flex-column min-vh-100">
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+<body class="d-flex flex-column min-vh-100">
+<nav class="navbar navbar-expand-lg pc-navbar">
   <div class="container">
-    <a class="navbar-brand fw-semibold" href="/vet-clinic/public/login.php">VetClinic</a>
-    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav">
+    <a class="pc-brand" href="/vet-clinic/public/login.php">
+      <?php require __DIR__ . '/paw.php'; ?>
+      PawCare Clinic
+      <?php if (isset($portalNames[$role])): ?>
+        <span class="pc-portal"><?= $portalNames[$role] ?></span>
+      <?php endif; ?>
+    </a>
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false" aria-label="Open menu">
       <span class="navbar-toggler-icon"></span>
     </button>
 
     <div class="collapse navbar-collapse" id="mainNav">
-      <ul class="navbar-nav me-auto mb-2 mb-lg-0">
-        <?php if ($role === 'customer'): ?>
-          <li class="nav-item"><a class="nav-link" href="/vet-clinic/customer/history.php">Medical History</a></li>
-          <li class="nav-item"><a class="nav-link" href="/vet-clinic/customer/pets.php">My Pets</a></li>
-        <?php elseif ($role === 'vet'): ?>
-          <li class="nav-item"><a class="nav-link" href="/vet-clinic/vet/appointments.php">Appointments</a></li>
-        <?php elseif ($role === 'admin'): ?>
-                      <li class="nav-item"><a class="nav-link" href="/vet-clinic/admin/invoices.php">Invoices</a></li>
-          <li class="nav-item"><a class="nav-link" href="/vet-clinic/admin/appointments.php">Appointments</a></li>
-          <li class="nav-item"><a class="nav-link" href="/vet-clinic/admin/services.php">Services</a></li>
-          <li class="nav-item"><a class="nav-link" href="/vet-clinic/admin/reports.php">Reports</a></li>
-        <?php endif; ?>
+      <ul class="navbar-nav mx-auto">
+        <?php foreach ($menu as $path => [$label, $icon]): ?>
+          <?php $isCurrent = $path === $currentPath; ?>
+          <li class="nav-item">
+            <a class="nav-link <?= $isCurrent ? 'active' : '' ?>" <?= $isCurrent ? 'aria-current="page"' : '' ?> href="<?= $path ?>">
+              <i class="bi <?= $icon ?> me-1" aria-hidden="true"></i><?= $label ?>
+            </a>
+          </li>
+        <?php endforeach; ?>
       </ul>
 
       <?php if (!empty($_SESSION['user_id'])): ?>
-        <div class="d-flex align-items-center gap-3 text-light small">
-          <span><?= htmlspecialchars($fullName) ?> (<?= htmlspecialchars(strtoupper($role)) ?>)</span>
-          <a href="/vet-clinic/public/logout.php" class="btn btn-outline-light btn-sm">Logout</a>
+        <div class="dropdown py-2">
+          <button class="btn btn-outline-secondary dropdown-toggle d-inline-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+            <span class="pc-avatar" aria-hidden="true"><?= htmlspecialchars(mb_strtoupper(mb_substr($fullName, 0, 1))) ?></span>
+            <?= htmlspecialchars($fullName) ?>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li><a class="dropdown-item" href="/vet-clinic/public/logout.php"><i class="bi bi-box-arrow-right me-2" aria-hidden="true"></i>Logout</a></li>
+          </ul>
         </div>
       <?php endif; ?>
     </div>

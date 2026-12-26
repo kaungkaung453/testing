@@ -1,0 +1,304 @@
+/* PawCare Clinic: the shared look for every page.
+   It is loaded after Bootstrap and changes Bootstrap's own classes,
+   so a page gets the design by using normal classes such as .card and .btn-primary. */
+
+/* 1. Colours and font */
+:root {
+  --pc-teal: #147870;
+  --pc-teal-dark: #0f5f59;
+  --pc-teal-soft: #dff3f0;
+  --pc-ink: #0f1b2d;
+  --pc-text: #334155;
+  --pc-muted: #5b6878;
+  --pc-line: #e2e8f0;
+  --pc-field-line: #8794a6;
+  --pc-page: #f8fafc;
+  --pc-shadow: 0 1px 3px rgba(15, 27, 45, .08);
+
+  --bs-body-font-family: "Inter Variable", Inter, system-ui, "Segoe UI", sans-serif;
+  --bs-body-font-size: .9375rem;
+  --bs-body-color: var(--pc-text);
+  --bs-body-bg: var(--pc-page);
+  --bs-border-color: var(--pc-line);
+  --bs-secondary-color: var(--pc-muted);
+  --bs-heading-color: var(--pc-ink);
+  --bs-link-color: var(--pc-teal);
+  --bs-link-color-rgb: 20, 120, 112;
+  --bs-link-hover-color: var(--pc-teal-dark);
+  --bs-link-hover-color-rgb: 15, 95, 89;
+}
+
+h1, h2, h3, h4, h5, h6,
+.h1, .h2, .h3, .h4, .h5, .h6 {
+  font-weight: 700;
+  letter-spacing: -.015em;
+}
+
+main h3 { font-size: 1.625rem; }
+a { text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+:focus-visible {
+  outline: 3px solid rgba(20, 120, 112, .45);
+  outline-offset: 2px;
+}
+
+/* 2. Top menu */
+.pc-navbar {
+  background: #fff;
+  border-bottom: 1px solid var(--pc-line);
+  padding-block: 0;
+}
+
+.pc-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .6rem;
+  padding-block: .9rem;
+  color: var(--pc-ink);
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: -.015em;
+}
+
+.pc-brand:hover { color: var(--pc-ink); text-decoration: none; }
+.pc-brand svg { width: 1.9rem; height: 1.9rem; color: var(--pc-teal); }
+
+.pc-portal {
+  background: var(--pc-teal-soft);
+  color: var(--pc-teal-dark);
+  border-radius: 99px;
+  padding: .2rem .6rem;
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.pc-navbar .nav-link {
+  color: var(--pc-text);
+  font-size: .875rem;
+  font-weight: 500;
+  padding: .75rem;
+}
+
+.pc-navbar .nav-link:hover { color: var(--pc-teal); text-decoration: none; }
+.pc-navbar .nav-link.active { color: var(--pc-teal); font-weight: 600; }
+
+@media (min-width: 992px) {
+  .pc-navbar .nav-link { padding-block: 1.3rem; border-bottom: 2px solid transparent; }
+  .pc-navbar .nav-link.active { border-bottom-color: var(--pc-teal); }
+}
+
+/* 3. Cards */
+.card {
+  --bs-card-bg: #fff;
+  --bs-card-border-color: var(--pc-line);
+  --bs-card-border-radius: .625rem;
+  --bs-card-inner-border-radius: .575rem;
+  --bs-card-cap-padding-y: 1rem;
+  --bs-card-cap-padding-x: 1.25rem;
+  --bs-card-spacer-x: 1.25rem;
+  --bs-card-spacer-y: 1.25rem;
+}
+
+.card.shadow-sm { box-shadow: var(--pc-shadow) !important; }
+.card-header { color: var(--pc-ink); }
+
+/* 4. Buttons */
+.btn {
+  --bs-btn-border-radius: .5rem;
+  --bs-btn-font-weight: 600;
+  --bs-btn-font-size: .875rem;
+}
+
+.btn, .btn:hover { text-decoration: none; }
+.btn .bi, .nav-link .bi { margin-right: .15rem; }
+.input-group .btn { border-color: var(--pc-field-line); }
+.btn-sm { --bs-btn-font-size: .8125rem; --bs-btn-border-radius: .425rem; }
+
+.btn-primary, .btn-success {
+  --bs-btn-bg: var(--pc-teal);
+  --bs-btn-border-color: var(--pc-teal);
+  --bs-btn-hover-bg: var(--pc-teal-dark);
+  --bs-btn-hover-border-color: var(--pc-teal-dark);
+  --bs-btn-active-bg: var(--pc-teal-dark);
+  --bs-btn-active-border-color: var(--pc-teal-dark);
+  --bs-btn-disabled-bg: var(--pc-teal);
+  --bs-btn-disabled-border-color: var(--pc-teal);
+}
+
+.btn-outline-primary, .btn-outline-success {
+  --bs-btn-color: var(--pc-teal);
+  --bs-btn-border-color: var(--pc-teal);
+  --bs-btn-hover-bg: var(--pc-teal);
+  --bs-btn-hover-border-color: var(--pc-teal);
+  --bs-btn-active-bg: var(--pc-teal);
+  --bs-btn-active-border-color: var(--pc-teal);
+}
+
+.btn-outline-secondary {
+  --bs-btn-bg: #fff;
+  --bs-btn-color: var(--pc-ink);
+  --bs-btn-border-color: #cbd5e1;
+  --bs-btn-hover-bg: #f1f5f9;
+  --bs-btn-hover-color: var(--pc-ink);
+  --bs-btn-hover-border-color: #94a3b8;
+}
+
+/* 5. Forms */
+.form-label { color: var(--pc-ink); font-size: .875rem; font-weight: 500; }
+
+.form-control, .form-select {
+  background-color: #fff;
+  border-color: var(--pc-field-line);
+  border-radius: .5rem;
+  font-size: .9375rem;
+}
+
+.form-control:focus, .form-select:focus, .form-check-input:focus {
+  border-color: var(--pc-teal);
+  box-shadow: 0 0 0 .2rem rgba(20, 120, 112, .2);
+}
+
+.form-check-input { border-color: var(--pc-field-line); }
+.form-check-input:checked { background-color: var(--pc-teal); border-color: var(--pc-teal); }
+
+/* 6. Tables */
+.table { --bs-table-color: var(--pc-text); --bs-table-bg: #fff; }
+.table > :not(caption) > * > * { padding: .85rem .75rem; }
+.table > :not(caption) > * > :first-child { padding-left: 1.25rem; }
+.table > :not(caption) > * > :last-child { padding-right: 1.25rem; }
+
+.table-light {
+  --bs-table-bg: #f8fafc;
+  --bs-table-color: var(--pc-muted);
+  font-size: .8125rem;
+}
+
+.table-light th { font-weight: 500; }
+
+/* 7. Status labels: soft background with dark text of the same colour */
+.badge { border-radius: 99px; padding: .4em .75em; font-weight: 600; }
+.badge.bg-warning { background: #fef3c7 !important; color: #854d0e !important; }
+.badge.bg-info { background: #dff5f7 !important; color: #155e6b !important; }
+.badge.bg-primary { background: #e0ecff !important; color: #1e4fa3 !important; }
+.badge.bg-dark { background: #ede9fe !important; color: #5b21b6 !important; }
+.badge.bg-success { background: #dcfce7 !important; color: #166534 !important; }
+.badge.bg-secondary { background: #e8edf3 !important; color: #475569 !important; }
+.badge.bg-danger { background: #fee2e2 !important; color: #991b1b !important; }
+
+.text-warning { color: #854d0e !important; }
+.text-success { color: #166534 !important; }
+
+/* 8. Round picture with initials or a paw */
+.pc-avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--pc-teal-soft);
+  color: var(--pc-teal-dark);
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.pc-avatar-lg { width: 3.25rem; height: 3.25rem; }
+.pc-avatar-lg svg { width: 1.75rem; height: 1.75rem; }
+
+/* 9. Pets page */
+.pc-pet {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 1rem;
+  border: 1px solid var(--pc-line);
+  border-radius: .625rem;
+  overflow-wrap: anywhere;
+}
+
+.pc-pet.is-editing { border-color: var(--pc-teal); box-shadow: 0 0 0 1px var(--pc-teal); }
+
+.pc-tag {
+  display: inline-block;
+  padding: .2rem .55rem;
+  border-radius: .35rem;
+  background: #eef2f7;
+  color: var(--pc-text);
+  font-size: .8125rem;
+}
+
+.pc-pet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .9rem;
+  margin-top: auto;
+  padding-top: .75rem;
+  border-top: 1px solid var(--pc-line);
+  font-size: .875rem;
+}
+
+.pc-link-danger { padding: 0; border: 0; background: none; color: #b42318; }
+.pc-link-danger:hover { text-decoration: underline; }
+
+/* 10. Booking page */
+.pc-service {
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  height: 100%;
+  padding: 1rem;
+  border: 1px solid var(--pc-line);
+  border-radius: .625rem;
+  background: #fff;
+  cursor: pointer;
+}
+
+.pc-service:hover { border-color: #94a3b8; }
+.pc-service:has(input:checked) { border-color: var(--pc-teal); background: #f3fbfa; }
+.pc-service .form-check-input { flex: none; margin-top: .15rem; }
+
+@media (min-width: 992px) {
+  .pc-sticky { position: sticky; top: 1.5rem; }
+}
+
+/* 11. Sign in and register pages */
+.pc-feature-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: .5rem;
+  background: var(--pc-teal-soft);
+  color: var(--pc-teal);
+  font-size: 1.2rem;
+}
+
+.pc-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .25rem;
+  padding: .25rem;
+  border-radius: .5rem;
+  background: #eef2f7;
+}
+
+.pc-tabs a {
+  padding: .5rem;
+  border-radius: .375rem;
+  color: var(--pc-muted);
+  font-size: .875rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+.pc-tabs a:hover { color: var(--pc-ink); text-decoration: none; }
+.pc-tabs a.active { background: #fff; color: var(--pc-teal); font-weight: 600; box-shadow: var(--pc-shadow); }
+
+/* 12. Printing */
+@media print {
+  .pc-navbar, footer { display: none; }
+}

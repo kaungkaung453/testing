@@ -156,11 +156,41 @@ $listStmt = $pdo->prepare("
 $listStmt->execute(['owner_id' => $ownerId]);
 $pets = $listStmt->fetchAll();
 
+// Age in words, worked out from the date of birth
+function petAge(?string $dob): string
+{
+    if (empty($dob)) {
+        return 'Age not set';
+    }
+
+    $birthday = new DateTime($dob);
+    $today = new DateTime('today');
+
+    if ($birthday > $today) {
+        return 'Age not set';
+    }
+
+    $age = $birthday->diff($today);
+
+    if ($age->y > 0) {
+        return $age->y . ($age->y === 1 ? ' year' : ' years');
+    }
+
+    return $age->m . ($age->m === 1 ? ' month' : ' months');
+}
+
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
-  <h3 class="mb-0">My Pets</h3>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h3 class="mb-1">My Pets</h3>
+    <div class="text-muted">Hello <?= htmlspecialchars($fullName) ?>. Manage your pets, bookings and medical care.</div>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="/vet-clinic/customer/pets.php#pet-form" class="btn btn-primary"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Register New Pet</a>
+    <a href="/vet-clinic/customer/book.php" class="btn btn-outline-secondary"><i class="bi bi-calendar-plus me-1" aria-hidden="true"></i>Book Appointment</a>
+  </div>
 </div>
 
 <?php if ($error !== ''): ?>
@@ -172,8 +202,54 @@ require_once __DIR__ . '/../includes/header.php';
 <?php endif; ?>
 
 <div class="row g-4">
-  <div class="col-lg-4">
+  <div class="col-lg-8">
     <div class="card shadow-sm">
+      <div class="card-header bg-white fw-semibold">Registered Pets (<?= count($pets) ?>)</div>
+      <div class="card-body">
+        <?php if (empty($pets)): ?>
+          <div class="p-4 text-center text-muted">No pets registered yet. <a href="#pet-form">Add your first pet</a> with the form on this page.</div>
+        <?php else: ?>
+          <div class="row g-3">
+            <?php foreach ($pets as $pet): ?>
+              <?php
+              $petId = (int) $pet['pet_id'];
+              $facts = [petAge($pet['dob']), $pet['gender'] === 'Unknown' ? 'Gender unknown' : $pet['gender']];
+              if ($pet['weight_kg'] !== null) {
+                  $facts[] = (float) $pet['weight_kg'] . ' kg';
+              }
+              ?>
+              <div class="col-sm-6 col-xl-4">
+                <div class="pc-pet <?= $petId === (int) $form['pet_id'] ? 'is-editing' : '' ?>">
+                  <span class="pc-avatar pc-avatar-lg mb-2"><?php require __DIR__ . '/../includes/paw.php'; ?></span>
+                  <h4 class="h6 mb-1"><?= htmlspecialchars($pet['name']) ?></h4>
+                  <div class="small text-muted mb-2"><?= htmlspecialchars(implode(' · ', $facts)) ?></div>
+                  <div class="mb-3">
+                    <span class="pc-tag"><?= htmlspecialchars($pet['species']) ?><?= !empty($pet['breed']) ? ' / ' . htmlspecialchars($pet['breed']) : '' ?></span>
+                    <?php if (!empty($pet['notes'])): ?>
+                      <div class="small text-muted mt-2"><?= htmlspecialchars($pet['notes']) ?></div>
+                    <?php endif; ?>
+                  </div>
+                  <div class="pc-pet-actions">
+                    <a href="/vet-clinic/customer/history.php?pet_id=<?= $petId ?>">History</a>
+                    <a href="/vet-clinic/customer/pets.php?edit=<?= $petId ?>#pet-form">Edit</a>
+                    <form method="POST" action="/vet-clinic/customer/pets.php" class="ms-auto" onsubmit="return confirm('Remove this pet profile?');">
+                      <?= csrfField() ?>
+                      <input type="hidden" name="action" value="delete">
+                      <input type="hidden" name="pet_id" value="<?= $petId ?>">
+                      <button type="submit" class="pc-link-danger">Remove</button>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card shadow-sm" id="pet-form">
       <div class="card-header bg-white fw-semibold"><?= $isEditing ? 'Edit Pet' : 'Register a New Pet' ?></div>
       <div class="card-body">
         <form method="POST" action="/vet-clinic/customer/pets.php">
@@ -182,23 +258,23 @@ require_once __DIR__ . '/../includes/header.php';
           <input type="hidden" name="pet_id" value="<?= (int) $form['pet_id'] ?>">
 
           <div class="mb-3">
-            <label class="form-label">Pet Name *</label>
-            <input type="text" name="name" class="form-control" maxlength="80" value="<?= htmlspecialchars($form['name'] ?? '') ?>" required>
+            <label for="name" class="form-label">Pet Name *</label>
+            <input type="text" id="name" name="name" class="form-control" maxlength="80" value="<?= htmlspecialchars($form['name'] ?? '') ?>" required>
           </div>
 
           <div class="mb-3">
-            <label class="form-label">Species *</label>
-            <input type="text" name="species" class="form-control" maxlength="50" value="<?= htmlspecialchars($form['species'] ?? '') ?>" placeholder="e.g., Dog, Cat, Rabbit" required>
+            <label for="species" class="form-label">Species *</label>
+            <input type="text" id="species" name="species" class="form-control" maxlength="50" value="<?= htmlspecialchars($form['species'] ?? '') ?>" placeholder="e.g., Dog, Cat, Rabbit" required>
           </div>
 
           <div class="mb-3">
-            <label class="form-label">Breed</label>
-            <input type="text" name="breed" class="form-control" maxlength="80" value="<?= htmlspecialchars($form['breed'] ?? '') ?>" placeholder="e.g., Golden Retriever">
+            <label for="breed" class="form-label">Breed</label>
+            <input type="text" id="breed" name="breed" class="form-control" maxlength="80" value="<?= htmlspecialchars($form['breed'] ?? '') ?>" placeholder="e.g., Golden Retriever">
           </div>
 
           <div class="mb-3">
-            <label class="form-label">Gender</label>
-            <select name="gender" class="form-select">
+            <label for="gender" class="form-label">Gender</label>
+            <select id="gender" name="gender" class="form-select">
               <?php foreach (['Unknown', 'Male', 'Female'] as $gender): ?>
                 <option value="<?= $gender ?>" <?= $form['gender'] === $gender ? 'selected' : '' ?>><?= $gender ?></option>
               <?php endforeach; ?>
@@ -207,18 +283,18 @@ require_once __DIR__ . '/../includes/header.php';
 
           <div class="row">
             <div class="col-md-6 mb-3">
-              <label class="form-label">Date of Birth</label>
-              <input type="date" name="dob" class="form-control" value="<?= htmlspecialchars($form['dob'] ?? '') ?>">
+              <label for="dob" class="form-label">Date of Birth</label>
+              <input type="date" id="dob" name="dob" class="form-control" value="<?= htmlspecialchars($form['dob'] ?? '') ?>">
             </div>
             <div class="col-md-6 mb-3">
-              <label class="form-label">Weight (kg)</label>
-              <input type="number" step="0.01" min="0.01" name="weight_kg" class="form-control" value="<?= htmlspecialchars($form['weight_kg'] ?? '') ?>" placeholder="e.g., 12.5">
+              <label for="weight_kg" class="form-label">Weight (kg)</label>
+              <input type="number" step="0.01" min="0.01" id="weight_kg" name="weight_kg" class="form-control" value="<?= htmlspecialchars($form['weight_kg'] ?? '') ?>" placeholder="e.g., 12.5">
             </div>
           </div>
 
           <div class="mb-3">
-            <label class="form-label">Notes</label>
-            <textarea name="notes" rows="2" class="form-control" placeholder="Allergies, temperament, etc."><?= htmlspecialchars($form['notes'] ?? '') ?></textarea>
+            <label for="notes" class="form-label">Notes</label>
+            <textarea id="notes" name="notes" rows="2" class="form-control" placeholder="Allergies, temperament, etc."><?= htmlspecialchars($form['notes'] ?? '') ?></textarea>
           </div>
 
           <button type="submit" class="btn btn-primary w-100"><?= $isEditing ? 'Save Changes' : 'Save Pet Profile' ?></button>
@@ -226,62 +302,6 @@ require_once __DIR__ . '/../includes/header.php';
             <a href="/vet-clinic/customer/pets.php" class="btn btn-link w-100 mt-1">Cancel</a>
           <?php endif; ?>
         </form>
-      </div>
-    </div>
-  </div>
-
-  <div class="col-lg-8">
-    <div class="card shadow-sm">
-      <div class="card-header bg-white fw-semibold">Registered Pets (<?= count($pets) ?>)</div>
-      <div class="card-body p-0">
-        <?php if (empty($pets)): ?>
-          <div class="p-4 text-center text-muted">No pets registered yet. Use the form on the left to add your first pet.</div>
-        <?php else: ?>
-          <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-              <thead class="table-light">
-                <tr>
-                  <th>Name</th>
-                  <th>Species / Breed</th>
-                  <th>Gender</th>
-                  <th>DOB</th>
-                  <th>Weight</th>
-                  <th class="text-end">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                <?php foreach ($pets as $pet): ?>
-                  <tr>
-                    <td class="fw-semibold">
-                      <?= htmlspecialchars($pet['name']) ?>
-                      <?php if (!empty($pet['notes'])): ?>
-                        <div class="small text-muted fw-normal"><?= htmlspecialchars($pet['notes']) ?></div>
-                      <?php endif; ?>
-                    </td>
-                    <td>
-                      <?= htmlspecialchars($pet['species']) ?>
-                      <?php if (!empty($pet['breed'])): ?>
-                        <span class="text-muted"> &middot; <?= htmlspecialchars($pet['breed']) ?></span>
-                      <?php endif; ?>
-                    </td>
-                    <td><?= htmlspecialchars($pet['gender']) ?></td>
-                    <td><?= htmlspecialchars($pet['dob'] ?? '—') ?></td>
-                    <td><?= $pet['weight_kg'] !== null ? htmlspecialchars($pet['weight_kg']) . ' kg' : '—' ?></td>
-                    <td class="text-end text-nowrap">
-                      <a href="/vet-clinic/customer/pets.php?edit=<?= (int) $pet['pet_id'] ?>" class="btn btn-outline-primary btn-sm">Edit</a>
-                      <form method="POST" action="/vet-clinic/customer/pets.php" class="d-inline" onsubmit="return confirm('Remove this pet profile?');">
-                        <?= csrfField() ?>
-                        <input type="hidden" name="action" value="delete">
-                        <input type="hidden" name="pet_id" value="<?= (int) $pet['pet_id'] ?>">
-                        <button type="submit" class="btn btn-outline-danger btn-sm">Remove</button>
-                      </form>
-                    </td>
-                  </tr>
-                <?php endforeach; ?>
-              </tbody>
-            </table>
-          </div>
-        <?php endif; ?>
       </div>
     </div>
   </div>
