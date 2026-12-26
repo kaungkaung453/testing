@@ -1,21 +1,37 @@
 <?php
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../includes/csrf.php';
 
-$_SESSION = [];
-
-if (ini_get('session.use_cookies')) {
-    $params = session_get_cookie_params();
-    setcookie(
-        session_name(),
-        '',
-        time() - 42000,
-        $params['path'],
-        $params['domain'],
-        $params['secure'],
-        $params['httponly']
-    );
+// Accept POST requests only.
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Allow: POST');
+    http_response_code(405);
+    exit('405 Method Not Allowed.');
 }
 
+// Verify CSRF token before destroying the session.
+verifyCsrf();
+
+// Clear all session variables.
+$_SESSION = [];
+
+// Delete the session cookie.
+if (ini_get('session.use_cookies')) {
+    $params = session_get_cookie_params();
+
+    setcookie(session_name(), '', [
+        'expires'  => time() - 42000,
+        'path'     => $params['path'],
+        'domain'   => $params['domain'],
+        'secure'   => $params['secure'],
+        'httponly' => $params['httponly'],
+        'samesite' => $params['samesite'] ?? 'Lax'
+    ]);
+}
+
+// Destroy the server-side session.
 session_destroy();
-header('Location: /vet-clinic/public/login.php');
+
+// Redirect using the POST-Redirect-GET pattern.
+header('Location: /vet-clinic/public/login.php', true, 303);
 exit;

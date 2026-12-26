@@ -1,7 +1,6 @@
 <?php
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/csrf.php';
 
 $pageTitle = $pageTitle ?? 'Pet Care & Veterinary Services';
 $role = $_SESSION['role'] ?? '';
@@ -71,7 +70,14 @@ $currentPath = $_SERVER['SCRIPT_NAME'] ?? '';
             <?= htmlspecialchars($fullName) ?>
           </button>
           <ul class="dropdown-menu dropdown-menu-end">
-            <li><a class="dropdown-item" href="/vet-clinic/public/logout.php"><i class="bi bi-box-arrow-right me-2" aria-hidden="true"></i>Logout</a></li>
+            <li>
+  <form method="POST" action="/vet-clinic/public/logout.php" class="m-0">
+    <?= csrfField() ?>
+    <button type="submit" class="dropdown-item">
+      <i class="bi bi-box-arrow-right me-2" aria-hidden="true"></i>Logout
+    </button>
+  </form>
+</li>
           </ul>
         </div>
       <?php endif; ?>
