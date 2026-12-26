@@ -1,10 +1,23 @@
 <?php
 $pageTitle = 'Manage Appointments';
 require_once __DIR__ . '/../includes/auth_guard.php';
+require_once __DIR__ . '/../includes/csrf.php';
 requireRole('admin');
 
 $error = '';
 $success = '';
+
+// Every appointment status with its badge colour
+$badgeMap = [
+    'Pending'     => 'warning text-dark',
+    'Confirmed'   => 'info text-dark',
+    'Checked in'  => 'primary',
+    'In progress' => 'dark',
+    'Completed'   => 'success',
+    'Cancelled'   => 'secondary',
+    'No-show'     => 'danger',
+];
+$allStatuses = array_keys($badgeMap);
 
 // Fetch active veterinarians for assignment dropdowns
 $vetsStmt = $pdo->query("
@@ -17,16 +30,17 @@ $vets = $vetsStmt->fetchAll();
 $validVetIds = array_map(static fn($v) => (int) $v['user_id'], $vets);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'update_appt') {
+    verifyCsrf();
+
     $apptId = (int) ($_POST['appt_id'] ?? 0);
     $newStatus = trim($_POST['status'] ?? '');
     $vetIdRaw = trim($_POST['vet_id'] ?? '');
 
-    $allowedStatuses = ['Pending', 'Confirmed', 'Completed', 'Cancelled'];
     $newVetId = ($vetIdRaw === '' || $vetIdRaw === '0') ? null : (int) $vetIdRaw;
 
     if ($apptId <= 0) {
         $error = 'Invalid appointment selected.';
-    } elseif (!in_array($newStatus, $allowedStatuses, true)) {
+    } elseif (!in_array($newStatus, $allStatuses, true)) {
         $error = 'Invalid status selected.';
     } elseif ($newVetId !== null && !in_array($newVetId, $validVetIds, true)) {
         $error = 'Selected veterinarian is not active or does not exist.';
@@ -55,8 +69,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
 $apptStmt = $pdo->query("
     SELECT
         a.appt_id,
-        a.appt_date,
-        a.time_slot,
+        a.start_at,
+        a.end_at,
         a.status,
         a.vet_id,
         a.customer_notes,
@@ -67,7 +81,7 @@ $apptStmt = $pdo->query("
     FROM appointments a
     INNER JOIN pets p ON a.pet_id = p.pet_id
     INNER JOIN users c ON a.customer_id = c.user_id
-    ORDER BY a.appt_date DESC, a.time_slot DESC, a.appt_id DESC
+    ORDER BY a.start_at DESC, a.appt_id DESC
 ");
 $appointments = $apptStmt->fetchAll();
 
@@ -77,24 +91,16 @@ if (!empty($appointments)) {
     $apptIds = array_map(static fn($row) => (int) $row['appt_id'], $appointments);
     $placeholders = implode(',', array_fill(0, count($apptIds), '?'));
     $srvStmt = $pdo->prepare("
-        SELECT aps.appt_id, s.name, aps.unit_price
-        FROM appointment_services aps
-        INNER JOIN services s ON aps.service_id = s.service_id
-        WHERE aps.appt_id IN ($placeholders)
-        ORDER BY s.name ASC
+        SELECT appt_id, service_name, unit_price
+        FROM appointment_services
+        WHERE appt_id IN ($placeholders)
+        ORDER BY start_at ASC, id ASC
     ");
     $srvStmt->execute($apptIds);
     foreach ($srvStmt->fetchAll() as $row) {
         $servicesByAppt[(int) $row['appt_id']][] = $row;
     }
 }
-
-$badgeMap = [
-    'Pending'   => 'warning text-dark',
-    'Confirmed' => 'info text-dark',
-    'Completed' => 'success',
-    'Cancelled' => 'secondary',
-];
 
 require_once __DIR__ . '/../includes/header.php';
 ?>
@@ -143,8 +149,8 @@ require_once __DIR__ . '/../includes/header.php';
               <tr>
                 <td><?= $aid ?></td>
                 <td>
-                  <div class="fw-semibold"><?= htmlspecialchars($appt['appt_date']) ?></div>
-                  <div class="small text-muted"><?= htmlspecialchars($appt['time_slot']) ?></div>
+                  <div class="fw-semibold"><?= date('Y-m-d', strtotime($appt['start_at'])) ?></div>
+                  <div class="small text-muted"><?= date('H:i', strtotime($appt['start_at'])) ?> – <?= date('H:i', strtotime($appt['end_at'])) ?></div>
                 </td>
                 <td>
                   <div class="fw-semibold"><?= htmlspecialchars($appt['customer_name']) ?></div>
@@ -161,7 +167,7 @@ require_once __DIR__ . '/../includes/header.php';
                   <?php else: ?>
                     <ul class="list-unstyled mb-0 small">
                       <?php foreach ($apptServices as $s): ?>
-                        <li><?= htmlspecialchars($s['name']) ?> ($<?= number_format((float) $s['unit_price'], 2) ?>)</li>
+                        <li><?= htmlspecialchars($s['service_name']) ?> ($<?= number_format((float) $s['unit_price'], 2) ?>)</li>
                       <?php endforeach; ?>
                     </ul>
                     <div class="small fw-semibold mt-1">Total: $<?= number_format($total, 2) ?></div>
@@ -175,6 +181,7 @@ require_once __DIR__ . '/../includes/header.php';
                 </td>
                 <td style="min-width: 310px;">
                   <form method="POST" action="" class="d-flex flex-wrap gap-2 align-items-center">
+                    <?= csrfField() ?>
                     <input type="hidden" name="action" value="update_appt">
                     <input type="hidden" name="appt_id" value="<?= $aid ?>">
 
@@ -189,7 +196,7 @@ require_once __DIR__ . '/../includes/header.php';
                     </select>
 
                     <select name="status" class="form-select form-select-sm" style="width: 125px;">
-                      <?php foreach (['Pending', 'Confirmed', 'Completed', 'Cancelled'] as $st): ?>
+                      <?php foreach ($allStatuses as $st): ?>
                         <option value="<?= $st ?>" <?= ($appt['status'] === $st) ? 'selected' : '' ?>>
                           <?= $st ?>
                         </option>
