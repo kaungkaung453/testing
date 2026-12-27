@@ -1,197 +1,138 @@
 <?php
 $pageTitle = 'My Appointments';
-require_once __DIR__ . '/../includes/auth_guard.php';
-require_once __DIR__ . '/../includes/csrf.php';
+require_once __DIR__ . '/../includes/customer_appointments.php';
 requireRole('customer');
+header('Cache-Control: no-store');
 
 $customerId = (int) $_SESSION['user_id'];
-$error = '';
-$success = '';
-
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
-    foreach ($_POST as $field => $value) {
-        if (!is_string($value) || str_contains($value, "\0")) {
-            http_response_code(400);
-            exit('Invalid form data. Please check your entries and try again.');
-        }
-    }
-    $action = $_POST['action'] ?? '';
-    if (!in_array($action, ['cancel'], true)) {
-        http_response_code(400);
-        exit('Invalid form data. Please check your entries and try again.');
-    }
     $rawId = $_POST['appt_id'] ?? '';
-    if (!(preg_match('/^[1-9][0-9]{0,9}$/D', $rawId) && $rawId <= 4294967295)) {
+    if (($_POST['action'] ?? '') !== 'cancel' || !is_string($rawId)
+        || !preg_match('/^[1-9][0-9]{0,9}$/D', $rawId) || $rawId > 4294967295) {
         http_response_code(400);
-        exit('Invalid form data. Please check your entries and try again.');
+        exit('Invalid cancellation request.');
     }
 
-    $apptId = (int) $rawId;
-    if ($apptId > 0) {
-        $cancelStmt = $pdo->prepare("
-            UPDATE appointments
-            SET status = 'Cancelled'
-            WHERE appt_id = :appt_id
-              AND customer_id = :customer_id
-              AND status IN ('Pending', 'Confirmed')
-        ");
-        $cancelStmt->execute([
-            'appt_id'     => $apptId,
-            'customer_id' => $customerId,
-        ]);
-
-        if ($cancelStmt->rowCount() > 0) {
-            $success = 'Appointment #' . $apptId . ' has been cancelled.';
-        } else {
-            $error = 'Unable to cancel this appointment (it may already be completed or cancelled).';
-        }
+    try {
+        cancelCustomerAppointment($pdo, (int) $rawId);
+        $_SESSION['appointment_notice'][$customerId] = ['success', "Appointment #$rawId has been cancelled."];
+    } catch (BookingUnavailable $e) {
+        $_SESSION['appointment_notice'][$customerId] = ['danger', $e->getMessage()];
     }
+    header('Location: /vet-clinic/customer/appointments.php', true, 303);
+    exit;
 }
 
-$apptStmt = $pdo->prepare("
-    SELECT
-        a.appt_id,
-        a.appt_date,
-        a.time_slot,
-        a.status,
-        a.customer_notes,
-        p.name AS pet_name,
-        p.species AS pet_species,
-        v.full_name AS vet_name
-    FROM appointments a
-    INNER JOIN pets p ON a.pet_id = p.pet_id
-    LEFT JOIN users v ON a.vet_id = v.user_id
-    WHERE a.customer_id = :customer_id
-    ORDER BY a.appt_date DESC, a.time_slot DESC, a.appt_id DESC
-");
-$apptStmt->execute(['customer_id' => $customerId]);
-$appointments = $apptStmt->fetchAll();
-
-// Fetch services grouped by appt_id for this customer's appointments
-$servicesByAppt = [];
-if (!empty($appointments)) {
-    $apptIds = array_map(static fn($row) => (int) $row['appt_id'], $appointments);
-    $placeholders = implode(',', array_fill(0, count($apptIds), '?'));
-    $srvStmt = $pdo->prepare("
-        SELECT aps.appt_id, s.name, aps.unit_price
-        FROM appointment_services aps
-        INNER JOIN services s ON aps.service_id = s.service_id
-        WHERE aps.appt_id IN ($placeholders)
-        ORDER BY s.name ASC
-    ");
-    $srvStmt->execute($apptIds);
-    foreach ($srvStmt->fetchAll() as $row) {
-        $servicesByAppt[(int) $row['appt_id']][] = $row;
-    }
-}
-
+$notice = $_SESSION['appointment_notice'][$customerId] ?? null;
+unset($_SESSION['appointment_notice'][$customerId]);
+$appointments = customerAppointments($pdo);
 $badgeMap = [
-    'Pending'   => 'warning text-dark',
-    'Confirmed' => 'info text-dark',
+    'Pending' => 'warning',
+    'Confirmed' => 'info',
+    'Checked in' => 'primary',
+    'In progress' => 'dark',
     'Completed' => 'success',
     'Cancelled' => 'secondary',
+    'No-show' => 'danger',
 ];
 
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
   <h3 class="mb-0">My Appointments</h3>
   <a href="/vet-clinic/customer/book.php" class="btn btn-primary btn-sm">+ Book Appointment</a>
 </div>
 
-<?php if ($error !== ''): ?>
-  <div class="alert alert-danger"><?= htmlspecialchars($error) ?></div>
+<?php if ($notice): ?>
+  <div class="alert alert-<?= htmlspecialchars($notice[0]) ?>" role="alert"><?= htmlspecialchars($notice[1]) ?></div>
 <?php endif; ?>
 
-<?php if ($success !== ''): ?>
-  <div class="alert alert-success"><?= htmlspecialchars($success) ?></div>
-<?php endif; ?>
-
-<div class="card shadow-sm">
-  <div class="card-body p-0">
-    <?php if (empty($appointments)): ?>
-      <div class="p-4 text-center text-muted">
-        No appointments yet. <a href="/vet-clinic/customer/book.php">Book your first visit</a>.
-      </div>
-    <?php else: ?>
-      <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-          <thead class="table-light">
-            <tr>
-              <th>#</th>
-              <th>Date &amp; Time</th>
-              <th>Pet</th>
-              <th>Assigned Vet</th>
-              <th>Services</th>
-              <th>Estimated Total</th>
-              <th>Status</th>
-              <th class="text-end">Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            <?php foreach ($appointments as $appt): ?>
-              <?php
-              $aid = (int) $appt['appt_id'];
-              $apptServices = $servicesByAppt[$aid] ?? [];
-              $total = 0.0;
-              foreach ($apptServices as $s) {
-                  $total += (float) $s['unit_price'];
-              }
-              $badgeClass = $badgeMap[$appt['status']] ?? 'secondary';
-              ?>
-              <tr>
-                <td><?= $aid ?></td>
-                <td>
-                  <div class="fw-semibold"><?= htmlspecialchars($appt['appt_date']) ?></div>
-                  <div class="small text-muted"><?= htmlspecialchars($appt['time_slot']) ?></div>
-                </td>
-                <td>
-                  <?= htmlspecialchars($appt['pet_name']) ?>
-                  <span class="text-muted small">(<?= htmlspecialchars($appt['pet_species']) ?>)</span>
-                </td>
-                <td><?= htmlspecialchars($appt['vet_name'] ?? 'Unassigned / Grooming') ?></td>
-                <td>
-                  <?php if (empty($apptServices)): ?>
-                    <span class="text-muted small">—</span>
-                  <?php else: ?>
-                    <ul class="list-unstyled mb-0 small">
-                      <?php foreach ($apptServices as $s): ?>
-                        <li>
-                          <?= htmlspecialchars($s['name']) ?>
-                          <span class="text-muted">($<?= number_format((float) $s['unit_price'], 2) ?>)</span>
-                        </li>
-                      <?php endforeach; ?>
-                    </ul>
-                  <?php endif; ?>
-                  <?php if (!empty($appt['customer_notes'])): ?>
-                    <div class="small text-muted fst-italic mt-1">Note: <?= htmlspecialchars($appt['customer_notes']) ?></div>
-                  <?php endif; ?>
-                </td>
-                <td class="fw-semibold">$<?= number_format($total, 2) ?></td>
-                <td>
-                  <span class="badge bg-<?= $badgeClass ?>"><?= htmlspecialchars($appt['status']) ?></span>
-                </td>
-                <td class="text-end">
-                  <?php if (in_array($appt['status'], ['Pending', 'Confirmed'], true)): ?>
-                    <form method="POST" action="" class="d-inline" onsubmit="return confirm('Cancel this appointment?');">
-                      <?= csrfField() ?>
-                      <input type="hidden" name="action" value="cancel">
-                      <input type="hidden" name="appt_id" value="<?= $aid ?>">
-                      <button type="submit" class="btn btn-outline-danger btn-sm">Cancel</button>
-                    </form>
-                  <?php else: ?>
-                    <span class="text-muted small">—</span>
-                  <?php endif; ?>
-                </td>
-              </tr>
-            <?php endforeach; ?>
-          </tbody>
-        </table>
-      </div>
-    <?php endif; ?>
+<?php if (!$appointments): ?>
+  <div class="card shadow-sm p-4 text-center text-muted">
+    <div>No appointments yet. <a href="/vet-clinic/customer/book.php">Book your first visit</a>.</div>
   </div>
-</div>
+<?php endif; ?>
+
+<?php foreach ($appointments as $id => $appt): ?>
+  <?php
+  $start = new DateTimeImmutable($appt['start_at']);
+  $end = new DateTimeImmutable($appt['end_at']);
+  $endFormat = $start->format('Y-m-d') === $end->format('Y-m-d') ? 'H:i' : 'j M Y, H:i';
+  $pending = $appt['status'] === 'Pending';
+  ?>
+  <article class="card shadow-sm mb-3" aria-labelledby="visit-<?= (int) $id ?>">
+    <div class="card-header bg-white d-flex align-items-center flex-wrap gap-2">
+      <h4 id="visit-<?= (int) $id ?>" class="h6 mb-0 me-auto">
+        <span class="text-muted me-2">#<?= (int) $id ?></span>
+        <?= $start->format('D, j M Y') ?> · <?= $start->format('H:i') ?> – <?= $end->format($endFormat) ?>
+      </h4>
+      <span class="badge bg-<?= $badgeMap[$appt['status']] ?? 'secondary' ?>"><?= htmlspecialchars($appt['status']) ?></span>
+    </div>
+    <div class="card-body text-break">
+      <div class="row g-3">
+        <div class="col-lg-4">
+          <div class="fw-semibold"><?= htmlspecialchars($appt['pet_name']) ?></div>
+          <div class="small text-muted mb-2">
+            <?= htmlspecialchars($appt['species']) ?>
+            <?php if ($appt['breed']): ?> · <?= htmlspecialchars($appt['breed']) ?><?php endif; ?>
+          </div>
+          <div class="small">
+            <?php if (!$appt['clinical']): ?>
+              No veterinarian required
+            <?php elseif ($pending && $appt['provisional_vet']): ?>
+              <div class="fw-semibold">Provisional veterinarian</div>
+              <?= htmlspecialchars($appt['provisional_vet']) ?>
+              <div class="text-muted">Subject to clinic confirmation</div>
+            <?php elseif (!$pending && $appt['assigned_vet']): ?>
+              <div class="fw-semibold"><?= $appt['status'] === 'Cancelled' ? 'Previously assigned' : 'Assigned veterinarian' ?></div>
+              <?= htmlspecialchars($appt['assigned_vet']) ?>
+            <?php elseif ($appt['status'] !== 'Cancelled'): ?>
+              No veterinarian assigned
+            <?php endif; ?>
+            <?php if ($appt['preferred_vet']): ?>
+              <div class="text-muted mt-1">Preference · <?= htmlspecialchars($appt['preferred_vet']) ?></div>
+            <?php endif; ?>
+          </div>
+        </div>
+        <div class="col-lg-8">
+          <ul class="list-unstyled mb-0">
+            <?php foreach ($appt['services'] as $service): ?>
+              <li class="d-flex justify-content-between gap-2 mb-2">
+                <div>
+                  <div class="fw-semibold"><?= htmlspecialchars($service['service_name']) ?></div>
+                  <div class="text-muted small">
+                    <?= htmlspecialchars(substr($service['service_start'], 11, 5)) ?> – <?= htmlspecialchars(substr($service['service_end'], 11, 5)) ?>
+                    · <?= (int) $service['duration_minutes'] ?> min · <?= htmlspecialchars($service['service_status']) ?>
+                  </div>
+                </div>
+                <span class="<?= $service['service_status'] === 'Cancelled' ? 'text-muted text-decoration-line-through' : '' ?>">
+                  $<?= number_format((float) $service['unit_price'], 2) ?>
+                </span>
+              </li>
+            <?php endforeach; ?>
+          </ul>
+          <div class="d-flex justify-content-between flex-wrap gap-2 border-top pt-2">
+            <span class="text-muted">Estimated total</span>
+            <strong>$<?= number_format((float) $appt['estimate'], 2) ?></strong>
+          </div>
+        </div>
+      </div>
+      <?php if ($appt['customer_notes'] !== null && $appt['customer_notes'] !== ''): ?>
+        <div class="small text-muted mt-3">Your notes · <?= htmlspecialchars($appt['customer_notes']) ?></div>
+      <?php endif; ?>
+      <?php if (customerCanCancel($appt['status'])): ?>
+        <form method="post" action="/vet-clinic/customer/appointments.php" class="text-end mt-3"
+          onsubmit="return confirm('Cancel this appointment and release its reserved time?');">
+          <?= csrfField() ?>
+          <input type="hidden" name="action" value="cancel">
+          <input type="hidden" name="appt_id" value="<?= (int) $id ?>">
+          <button type="submit" class="btn btn-outline-danger btn-sm" aria-label="Cancel appointment #<?= (int) $id ?>">Cancel appointment</button>
+        </form>
+      <?php endif; ?>
+    </div>
+  </article>
+<?php endforeach; ?>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>
