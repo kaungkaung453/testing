@@ -10,6 +10,27 @@ function bookingQuery(PDO $pdo, string $sql, array $params): PDOStatement
     return $stmt;
 }
 
+// Transitional support for the original v2 installation. A partial migration
+// must never silently fall back to the old booking or documentation rules.
+function hasVaccinationSnapshots(PDO $pdo): bool
+{
+    static $schemas;
+    $schemas ??= new WeakMap();
+    if (!isset($schemas[$pdo])) {
+        $columns = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.columns
+            WHERE table_schema = DATABASE() AND (
+              (table_name = 'appointment_services' AND column_name = 'is_vaccination')
+              OR (table_name = 'vaccinations' AND column_name = 'appointment_service_id'))")->fetchColumn();
+        if ($columns === 1 || ((defined('PAWCARE_VERIFIED_TARGET') || getenv('PAWCARE_DB_MODE', true) === 'migrated')
+            && ($columns !== 2 || !defined('PAWCARE_VERIFIED_TARGET')
+                || $pdo->query('SELECT DATABASE()')->fetchColumn() !== PAWCARE_VERIFIED_TARGET))) {
+            throw new BookingUnavailable('Clinical database upgrade incomplete. Contact the clinic administrator.');
+        }
+        $schemas[$pdo] = $columns === 2;
+    }
+    return $schemas[$pdo];
+}
+
 function bookingResourceFree(PDO $pdo, int $id, string $start, string $end, bool $locked): bool
 {
     return !bookingQuery($pdo, '
@@ -137,7 +158,8 @@ function planBooking(PDO $pdo, int $customerId, int $petId, array $serviceIds,
 
     $marks = implode(',', array_fill(0, count($serviceIds), '?'));
     $services = bookingQuery($pdo, "SELECT service_id, name AS service_name, price AS unit_price,
-        duration_minutes, requires_vet, resource_type FROM services FORCE INDEX (PRIMARY)
+        duration_minutes, requires_vet, resource_type, (category = 'Vaccination') AS is_vaccination
+        FROM services FORCE INDEX (PRIMARY)
         WHERE is_active = 1 AND service_id IN ($marks) ORDER BY service_id" . $share, $serviceIds)->fetchAll();
     if (count($services) !== count($serviceIds)) {
         throw new BookingUnavailable('A selected service is unavailable.');

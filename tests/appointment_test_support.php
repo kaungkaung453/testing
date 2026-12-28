@@ -10,7 +10,16 @@ ini_set('display_errors', '0');
 ini_set('log_errors', '0');
 date_default_timezone_set('Asia/Ho_Chi_Minh');
 
-const TEST_DB = 'pawcare_v2_test';
+// Select one exact target per process. The fresh DB creator cannot opt in.
+$entryPoint = realpath($_SERVER['SCRIPT_FILENAME']);
+define('REHEARSAL_TEST', $entryPoint !== false && $argc === 2 && (
+    ($entryPoint === realpath(__DIR__ . '/appointment_regression.php')
+        && in_array($argv[1], ['--rehearsal', '--rehearsal-worker'], true))
+    || ($entryPoint === realpath(__DIR__ . '/clinical_review.php')
+        && $argv[1] === '--rehearsal')
+));
+unset($entryPoint);
+define('TEST_DB', REHEARSAL_TEST ? 'pawcare_v2_cl08_rehearsal' : 'pawcare_v2_test');
 const TABLES = ['appointments', 'appointment_services', 'resource_reservations', 'appointment_status_history'];
 const ROOT = __DIR__ . '/..';
 
@@ -50,17 +59,86 @@ final class TestStatement extends PDOStatement
     }
 }
 
-function connection(): PDO
+// Both isolated installation and regression use the reviewed V1 objects.
+// Strip only the exact rehearsal qualifier from their declaration headers.
+function clinicalObjectDefinitions(): array
+{
+    $source = str_replace("\r\n", "\n", file_get_contents(ROOT . '/database/migrations/20261227_cl08/V1.sql'));
+    expect(hash('sha256', $source) === '81d5e8f993dddada99e15f55ad026ea67851fc7852fbc28e268dffe0ff02a548',
+        'Review clinical enforcement definitions');
+    $parts = preg_split('/^-- @(trigger|procedure) ([a-z0-9_]+)\n/m', $source, -1, PREG_SPLIT_DELIM_CAPTURE);
+    array_shift($parts);
+    $objects = [];
+    foreach (array_chunk($parts, 3) as [$type,$name,$body]) {
+        $objects[$name] = str_replace('pawcare_v2_cl08_rehearsal.', '', rtrim(trim($body), ';'));
+    }
+    expect(count($objects) === 8, 'Expected six clinical triggers and two routines');
+    return $objects;
+}
+
+function verifyClinicalObjects(PDO $db): void
+{
+    $expected = clinicalObjectDefinitions();
+    $triggers = $db->query('SELECT trigger_name,action_timing,event_manipulation,event_object_table,action_statement
+        FROM information_schema.triggers WHERE trigger_schema=DATABASE()')->fetchAll(PDO::FETCH_NUM);
+    $routines = $db->query('SELECT routine_name,routine_definition,security_type FROM information_schema.routines
+        WHERE routine_schema=DATABASE()')->fetchAll(PDO::FETCH_NUM);
+    expect(count($triggers) === 6 && count($routines) === 2, 'Unexpected database enforcement objects');
+    foreach ($triggers as [$name,$timing,$event,$table,$body]) {
+        expect(($expected[$name] ?? '') === "CREATE TRIGGER $name\n$timing $event ON $table FOR EACH ROW\n"
+            . str_replace("\r\n","\n",$body), 'Unrecognized clinical trigger');
+        unset($expected[$name]);
+    }
+    foreach ($routines as [$name,$body,$security]) {
+        expect($security === 'DEFINER' && isset($expected[$name])
+            && str_starts_with($expected[$name], "CREATE PROCEDURE $name(")
+            && substr($expected[$name], strpos($expected[$name], 'BEGIN')) === str_replace("\r\n","\n",$body),
+            'Unrecognized clinical procedure');
+        unset($expected[$name]);
+    }
+    expect(!$expected, 'Missing enforcement definitions');
+}
+
+// A finalized vaccination cannot be removed by fixture cleanup. Observe the
+// final transaction state, then force the application down its rollback path.
+final class RehearsalConnection extends PDO
+{
+    public ?Closure $rollbackProbe = null;
+
+    public function commit(): bool
+    {
+        if ($this->rollbackProbe !== null) {
+            ($this->rollbackProbe)();
+            throw new RuntimeException('Controlled failure before commit');
+        }
+        return parent::commit();
+    }
+}
+
+function connection(bool $metadataOnly = false): PDO
 {
     $c = require ROOT . '/config/db.local.php';
+    $fixtureSecret = getenv('PAWCARE_FIXTURE_SECRET', true);
+    if (REHEARSAL_TEST && !$metadataOnly && $fixtureSecret !== false) {
+        $c = ['username'=>'pc_fixture_run','password'=>$fixtureSecret];
+    }
     $dsn = 'mysql:host=127.0.0.1;port=3306;charset=utf8mb4';
-    $db = new PDO($dsn . ';dbname=' . TEST_DB, $c['username'], $c['password'], [
+    $driver = REHEARSAL_TEST ? RehearsalConnection::class : PDO::class;
+    $db = new $driver($dsn . ';dbname=' . TEST_DB, $c['username'], $c['password'], [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
         PDO::MYSQL_ATTR_MULTI_STATEMENTS => false,
     ]);
     guard($db);
+    if ($metadataOnly) {
+        expect(REHEARSAL_TEST, 'Metadata connection requires rehearsal');
+        $db->exec('START TRANSACTION READ ONLY');
+        return $db;
+    }
+    if (REHEARSAL_TEST && $fixtureSecret !== false) {
+        expect($db->query('SELECT CURRENT_USER()')->fetchColumn() === 'pc_fixture_run@localhost', 'Fixture principal');
+    }
     $db->exec("SET SESSION time_zone = '+07:00', innodb_lock_wait_timeout = 10");
     expect($db->query('SELECT @@tx_isolation')->fetchColumn() === 'REPEATABLE-READ', 'Unexpected isolation');
     $db->setAttribute(PDO::ATTR_STATEMENT_CLASS, [TestStatement::class, []]);
@@ -77,17 +155,23 @@ function loadEngine(bool $management = false): void
     if ($management) {
         $files[] = 'customer_appointments.php';
         $files[] = 'admin_appointments.php';
+        $files[] = 'service_execution.php';
+        $files[] = 'clinical_documentation.php';
+        $files[] = 'clinical_records.php';
+        $files[] = 'classification_review.php';
     }
     try {
         expect(mkdir("$dir/includes") && mkdir("$dir/config"), 'Cannot prepare isolated includes');
         foreach ($files as $file) {
             expect(copy(ROOT . "/includes/$file", "$dir/includes/$file"), 'Helper copy failed');
         }
-        expect(touch("$dir/config/db.php"), 'Cannot isolate DB include');
+        expect(touch("$dir/includes/database.php"), 'Cannot isolate DB include');
         require "$dir/includes/booking.php";
         if ($management) {
             require "$dir/includes/customer_appointments.php";
-            require "$dir/includes/admin_appointments.php";
+            require "$dir/includes/service_execution.php";
+            require "$dir/includes/clinical_records.php";
+            require "$dir/includes/classification_review.php";
         }
     } finally {
         foreach ($files as $file) {
@@ -95,8 +179,8 @@ function loadEngine(bool $management = false): void
                 unlink("$dir/includes/$file");
             }
         }
-        if (is_file("$dir/config/db.php")) {
-            unlink("$dir/config/db.php");
+        if (is_file("$dir/includes/database.php")) {
+            unlink("$dir/includes/database.php");
         }
         rmdir("$dir/config");
         rmdir("$dir/includes");
@@ -156,6 +240,9 @@ function verifyBooking(array $result, int $pet, array $order, string $slot, ?int
     $cursor = new DateTimeImmutable($slot);
     foreach ($items as $item) {
         $service = rows('SELECT * FROM services WHERE service_id=?', [$item['service_id']])[0];
+        if (hasVaccinationSnapshots($GLOBALS['pdo'])) {
+            expect($item['is_vaccination'] === (int) ($service['category'] === 'Vaccination'), 'Vaccination snapshot');
+        }
         expect($item['status'] === 'Pending' && $service['price'] === $item['unit_price']
             && $service['duration_minutes'] === $item['duration_minutes'] && $service['name'] === $item['service_name']
             && $service['requires_vet'] === $item['requires_vet'] && $service['resource_type'] === $item['resource_type']
@@ -169,13 +256,13 @@ function verifyBooking(array $result, int $pet, array $order, string $slot, ?int
 }
 
 // Workers run only under a live suite. The random run key travels
-// over stdin, never via argv. Each process uses its own customer session and PDO.
-function worker(): void
+// over stdin, never via argv. Each process uses its own session and PDO.
+function worker(?Closure $handler = null): void
 {
     global $pdo, $key;
     [$key, $parent, $args] = json_decode(trim(fgets(STDIN)), true, 8, JSON_THROW_ON_ERROR);
     guard($pdo);
-    expect(preg_match('/^pawcare_v2_test:[a-f0-9]{32}$/D', $key) === 1
+    expect(preg_match('/^' . TEST_DB . ':[a-f0-9]{32}$/D', $key) === 1
         && (int) rows('SELECT IS_USED_LOCK(?) AS owner', [$key])[0]['owner'] === $parent && $parent > 0,
         'Missing live suite');
     $id = (int) $pdo->query('SELECT CONNECTION_ID()')->fetchColumn();
@@ -186,7 +273,7 @@ function worker(): void
         }
     };
     try {
-        $reply = ['id' => book(...$args)['appt_id']];
+        $reply = $handler ? $handler($args) : ['id' => book(...$args)['appt_id']];
     } catch (BookingUnavailable $e) {
         $reply = ['error' => $e->getMessage(), 'driver' => $GLOBALS['diagnostic'] ?? ''];
     }
@@ -194,20 +281,24 @@ function worker(): void
     fwrite(STDOUT, json_encode($reply, JSON_THROW_ON_ERROR) . "\n");
 }
 
-// Hold A after its history INSERT. B must enter its own real transaction before
-// A can commit. Observe the exact wait edge, or B finishing independently.
-function race(array $first, array $second, string $outcome): void
+function startTestWorker(): array
 {
-    global $pdo, $observer, $key, $parent;
-    guard($observer);
-    $before = array_map('count', snapshots($observer));
-    $process = proc_open([PHP_BINARY, SUITE_SCRIPT, '--worker'], [['pipe','r'],['pipe','w'],['pipe','w']],
+    $process = proc_open([PHP_BINARY, SUITE_SCRIPT, REHEARSAL_TEST ? '--rehearsal-worker' : '--worker'], [['pipe','r'],['pipe','w'],['pipe','w']],
         $pipes, null, null, ['bypass_shell' => true]);
     expect(is_resource($process), 'Could not start PHP worker');
+    return [$process, $pipes];
+}
+
+// Pause A after a real write, then witness B waiting for A or finishing independently.
+function contend(Closure $first, array $second, string $pauseAfter = 'INSERT INTO appointment_status_history'): array
+{
+    global $observer, $key, $parent;
+    guard($observer);
+    [$process, $pipes] = startTestWorker();
     $sync = 'none';
     try {
-        TestStatement::$after = static function (string $sql) use ($pipes, $key, $parent, $second, $observer, &$sync) {
-            if (!str_contains($sql, 'INSERT INTO appointment_status_history')) {
+        TestStatement::$after = static function (string $sql) use ($pipes, $key, $parent, $second, $observer, $pauseAfter, &$sync) {
+            if (!str_contains($sql, $pauseAfter)) {
                 return;
             }
             TestStatement::$after = null;
@@ -235,7 +326,8 @@ function race(array $first, array $second, string $outcome): void
             } while (microtime(true) < $deadline);
             $sync = 'timeout';
         };
-        $a = book(...$first);
+        $a = $first();
+        expect($sync !== 'none', 'First transaction missed the synchronization point');
         $response = fgets($pipes[1]);
         expect((bool) $response, 'Missing worker outcome');
         $b = json_decode($response, true, 8, JSON_THROW_ON_ERROR);
@@ -246,8 +338,16 @@ function race(array $first, array $second, string $outcome): void
         }
         $exit = proc_close($process);
     }
-    echo "  $sync, first #{$a['appt_id']}, second " . ($b['id'] ?? $b['error']) . ' ' . ($b['driver'] ?? '') . "\n";
     expect($exit === 0 && in_array($sync, ['lock wait','finished before first commit'], true), 'Worker or barrier');
+    return [$a, $b, $sync];
+}
+
+function race(array $first, array $second, string $outcome): void
+{
+    global $observer;
+    $before = array_map('count', snapshots($observer));
+    [$a, $b, $sync] = contend(static fn() => book(...$first), $second);
+    echo "  $sync, first #{$a['appt_id']}, second " . ($b['id'] ?? $b['error']) . ' ' . ($b['driver'] ?? '') . "\n";
     $reject = in_array($outcome, ['pet','last'], true);
     $delta = $reject ? 1 : 2;
     foreach (snapshots($observer) as $table => $records) {

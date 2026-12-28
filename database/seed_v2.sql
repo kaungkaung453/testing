@@ -277,24 +277,24 @@ INSERT INTO appointments (appt_id,customer_id,pet_id,preferred_vet_id,vet_id,sta
 (14,6,4,NULL,NULL,'2026-12-25 11:00:00','2026-12-25 12:00:00','Confirmed','Demonstration booking','2026-12-24 11:00:00'),
 (15,6,5,2,NULL,'2026-12-25 13:00:00','2026-12-25 13:30:00','Pending','Demonstration booking','2026-12-24 13:00:00');
 
-INSERT INTO appointment_services (id,appt_id,service_id,service_name,unit_price,duration_minutes,requires_vet,resource_type,start_at,end_at,status,completed_by,completed_at,cancellation_reason) VALUES
-(1,1,1,'General Health Check-up',15,30,1,'vet','2026-12-21 09:00:00','2026-12-21 09:30:00','Completed',2,'2026-12-21 09:30:00',NULL),
-(2,1,2,'Core Vaccination (5-in-1 / Rabies)',25,15,1,'vet','2026-12-21 09:30:00','2026-12-21 09:45:00','Completed',2,'2026-12-21 09:45:00',NULL),
-(3,1,4,'Full Grooming & Nail Trim',22,60,0,'grooming','2026-12-21 09:45:00','2026-12-21 10:45:00','Completed',1,'2026-12-21 10:45:00',NULL),
-(4,2,2,'Core Vaccination (5-in-1 / Rabies)',25,15,1,'vet','2026-12-21 11:00:00','2026-12-21 11:15:00','Completed',2,'2026-12-21 11:15:00',NULL),
-(5,3,3,'Medicated Pet Bathing',12,30,0,'bathing','2026-12-21 13:00:00','2026-12-21 13:30:00','Completed',1,'2026-12-21 13:30:00',NULL),
-(6,4,4,'Full Grooming & Nail Trim',22,60,0,'grooming','2026-12-22 09:00:00','2026-12-22 10:00:00','Completed',1,'2026-12-22 10:00:00',NULL),
-(7,5,1,'General Health Check-up',15,30,1,'vet','2026-12-22 11:00:00','2026-12-22 11:30:00','Completed',2,'2026-12-22 11:30:00',NULL),
-(8,6,1,'General Health Check-up',15,30,1,'vet','2026-12-22 13:00:00','2026-12-22 13:30:00','Completed',2,'2026-12-22 13:30:00',NULL),
-(9,7,3,'Medicated Pet Bathing',12,30,0,'bathing','2026-12-23 09:00:00','2026-12-23 09:30:00','Cancelled',NULL,NULL,'Appointment cancelled'),
-(10,8,4,'Full Grooming & Nail Trim',22,60,0,'grooming','2026-12-23 11:00:00','2026-12-23 12:00:00','Cancelled',NULL,NULL,'Appointment no-show'),
-(11,9,1,'General Health Check-up',15,30,1,'vet','2026-12-23 13:00:00','2026-12-23 13:30:00','Completed',2,'2026-12-23 13:30:00',NULL),
-(12,10,3,'Medicated Pet Bathing',12,30,0,'bathing','2026-12-24 09:00:00','2026-12-24 09:30:00','Pending',NULL,NULL,NULL),
-(13,11,4,'Full Grooming & Nail Trim',22,60,0,'grooming','2026-12-24 11:00:00','2026-12-24 12:00:00','Pending',NULL,NULL,NULL),
-(14,12,1,'General Health Check-up',15,30,1,'vet','2026-12-24 13:00:00','2026-12-24 13:30:00','Pending',NULL,NULL,NULL),
-(15,13,3,'Medicated Pet Bathing',12,30,0,'bathing','2026-12-25 09:00:00','2026-12-25 09:30:00','Pending',NULL,NULL,NULL),
-(16,14,4,'Full Grooming & Nail Trim',22,60,0,'grooming','2026-12-25 11:00:00','2026-12-25 12:00:00','Pending',NULL,NULL,NULL),
-(17,15,1,'General Health Check-up',15,30,1,'vet','2026-12-25 13:00:00','2026-12-25 13:30:00','Pending',NULL,NULL,NULL);
+INSERT INTO appointment_services (id,appt_id,service_id,service_name,unit_price,duration_minutes,requires_vet,resource_type,start_at,end_at,status,completed_by,completed_at,cancellation_reason,is_vaccination) VALUES
+(1,1,1,'General Health Check-up',15,30,1,'vet','2026-12-21 09:00:00','2026-12-21 09:30:00','Completed',2,'2026-12-21 09:30:00',NULL,0),
+(2,1,2,'Core Vaccination (5-in-1 / Rabies)',25,15,1,'vet','2026-12-21 09:30:00','2026-12-21 09:45:00','Completed',2,'2026-12-21 09:45:00',NULL,1),
+(3,1,4,'Full Grooming & Nail Trim',22,60,0,'grooming','2026-12-21 09:45:00','2026-12-21 10:45:00','Completed',1,'2026-12-21 10:45:00',NULL,0),
+(4,2,2,'Core Vaccination (5-in-1 / Rabies)',25,15,1,'vet','2026-12-21 11:00:00','2026-12-21 11:15:00','Completed',2,'2026-12-21 11:15:00',NULL,1),
+(5,3,3,'Medicated Pet Bathing',12,30,0,'bathing','2026-12-21 13:00:00','2026-12-21 13:30:00','Completed',1,'2026-12-21 13:30:00',NULL,0),
+(6,4,4,'Full Grooming & Nail Trim',22,60,0,'grooming','2026-12-22 09:00:00','2026-12-22 10:00:00','Completed',1,'2026-12-22 10:00:00',NULL,0),
+(7,5,1,'General Health Check-up',15,30,1,'vet','2026-12-22 11:00:00','2026-12-22 11:30:00','Completed',2,'2026-12-22 11:30:00',NULL,0),
+(8,6,1,'General Health Check-up',15,30,1,'vet','2026-12-22 13:00:00','2026-12-22 13:30:00','Completed',2,'2026-12-22 13:30:00',NULL,0),
+(9,7,3,'Medicated Pet Bathing',12,30,0,'bathing','2026-12-23 09:00:00','2026-12-23 09:30:00','Cancelled',NULL,NULL,'Appointment cancelled',0),
+(10,8,4,'Full Grooming & Nail Trim',22,60,0,'grooming','2026-12-23 11:00:00','2026-12-23 12:00:00','Cancelled',NULL,NULL,'Appointment no-show',0),
+(11,9,1,'General Health Check-up',15,30,1,'vet','2026-12-23 13:00:00','2026-12-23 13:30:00','Completed',2,'2026-12-23 13:30:00',NULL,0),
+(12,10,3,'Medicated Pet Bathing',12,30,0,'bathing','2026-12-24 09:00:00','2026-12-24 09:30:00','Pending',NULL,NULL,NULL,0),
+(13,11,4,'Full Grooming & Nail Trim',22,60,0,'grooming','2026-12-24 11:00:00','2026-12-24 12:00:00','Pending',NULL,NULL,NULL,0),
+(14,12,1,'General Health Check-up',15,30,1,'vet','2026-12-24 13:00:00','2026-12-24 13:30:00','Pending',NULL,NULL,NULL,0),
+(15,13,3,'Medicated Pet Bathing',12,30,0,'bathing','2026-12-25 09:00:00','2026-12-25 09:30:00','Pending',NULL,NULL,NULL,0),
+(16,14,4,'Full Grooming & Nail Trim',22,60,0,'grooming','2026-12-25 11:00:00','2026-12-25 12:00:00','Pending',NULL,NULL,NULL,0),
+(17,15,1,'General Health Check-up',15,30,1,'vet','2026-12-25 13:00:00','2026-12-25 13:30:00','Pending',NULL,NULL,NULL,0);
 
 INSERT INTO resource_reservations (appointment_service_id,resource_id,start_at,end_at,released_at) VALUES
 (1,1,'2026-12-21 09:00:00','2026-12-21 09:30:00','2026-12-21 10:45:00'),
@@ -367,15 +367,19 @@ INSERT INTO appointment_status_history (appt_id,old_status,new_status,changed_by
 (15,NULL,'Pending',6,'2026-12-24 13:00:00');
 
 INSERT INTO medical_records (record_id,appt_id,vet_id,exam_date,diagnosis,treatment,finalised_at) VALUES
-(1,1,2,'2026-12-21','Routine demonstration examination','No treatment recorded; fictional sample','2026-12-21 10:45:00'),
-(2,2,2,'2026-12-21','Routine demonstration examination','No treatment recorded; fictional sample','2026-12-21 11:15:00'),
+(1,1,2,'2026-12-21','Routine demonstration examination','No treatment recorded; fictional sample',NULL),
+(2,2,2,'2026-12-21','Routine demonstration examination','No treatment recorded; fictional sample',NULL),
 (3,5,2,'2026-12-22','Routine demonstration examination','No treatment recorded; fictional sample','2026-12-22 11:30:00'),
 (4,6,2,'2026-12-22','Routine demonstration examination','No treatment recorded; fictional sample','2026-12-22 13:30:00'),
 (5,9,2,'2026-12-23','Routine demonstration examination','No treatment recorded; fictional sample','2026-12-23 13:30:00');
 
-INSERT INTO vaccinations (record_id,vaccine_name,administered_at,next_due_date) VALUES
-(1,'Demo vaccine','2026-12-21','2027-12-21'),
-(2,'Demo vaccine','2026-12-21','2027-12-21');
+-- Document completed services on drafts before making the records immutable.
+INSERT INTO vaccinations (record_id,vaccine_name,administered_at,next_due_date,appointment_service_id) VALUES
+(1,'Demo vaccine','2026-12-21','2027-12-21',2),
+(2,'Demo vaccine','2026-12-21','2027-12-21',4);
+
+UPDATE medical_records SET finalised_at='2026-12-21 10:45:00' WHERE record_id=1 AND finalised_at IS NULL;
+UPDATE medical_records SET finalised_at='2026-12-21 11:15:00' WHERE record_id=2 AND finalised_at IS NULL;
 
 INSERT INTO invoices (invoice_id,appt_id,admin_id,total_amount,payment_status,issued_at) VALUES
 (1,1,1,62,'Unpaid','2026-12-21 10:45:00'),

@@ -7,6 +7,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/appointment_test_support.php';
+require_once __DIR__ . '/../database/deployment/fresh.php';
 const SUITE_SCRIPT = __FILE__;
 
 function bootstrapConnection(): PDO
@@ -24,40 +25,6 @@ function bootstrapConnection(): PDO
         WHERE LOWER(schema_name) = 'pawcare_v2_test'")->fetchColumn();
     expect((int) $exists === 0, 'pawcare_v2_test already exists. Stopped.');
     return $db;
-}
-
-// Only the reviewed LF-normalized versions are accepted. Re-review any new SQL
-// before updating the digests. Quoted sample text contains embedded semicolons.
-function importStatements(string $kind): array
-{
-    $reviewed = [
-        'schema' => 'b646ed07fe01fbf081425ab6a82cc9cf67e7d31107665e30e8e3938a0cf9884a',
-        'seed' => 'd4de3bdbdc83b65eb7d71abf0bd34392e6b45ca1188c29fa3a59c5aeeed868b9',
-    ];
-    $sql = str_replace("\r\n", "\n", file_get_contents(ROOT . "/database/{$kind}_v2.sql"));
-    expect(hash('sha256', $sql) === $reviewed[$kind], "Review changed $kind before running");
-    $sql = preg_replace('/^[ \t]*--.*$/m', '', $sql);
-    $safe = [];
-    foreach (preg_split('/;[ \t]*(?:\n|$)/', $sql) as $statement) {
-        $statement = trim($statement);
-        if (in_array($statement, [
-            '', 'CREATE DATABASE IF NOT EXISTS pawcare_v2 CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
-            'USE pawcare_v2', "SET time_zone = '+07:00'", 'START TRANSACTION', 'COMMIT',
-            'SELECT COUNT(*) AS total_users FROM pawcare_v2.users',
-            'SELECT COUNT(*) AS total_appointments FROM pawcare_v2.appointments',
-        ], true)) {
-            continue;
-        }
-        $prefix = $kind === 'schema' ? 'CREATE TABLE' : 'INSERT INTO';
-        $structure = preg_replace("/'[^']*'/", "''", $statement);
-        $structure = preg_replace('/\b\d+\.\d+\b/', '0', $structure);
-        expect(preg_match("/^$prefix [a-z_]+ \(/", $structure) === 1
-            && !preg_match('~[.;#@\x60]|/\*|--|\b(USE|DATABASE|CALL|SELECT|OUTFILE|TRIGGER|EXECUTE)\b~i', $structure),
-            "Unsafe $kind statement");
-        $safe[] = $statement;
-    }
-    expect(count($safe) === ($kind === 'schema' ? 18 : 16), "Unexpected $kind statement count");
-    return $safe;
 }
 
 function runCase(string $group, string $name, Closure $test): void
@@ -99,12 +66,12 @@ try {
     }
 
     $server = bootstrapConnection();
-    $schema = importStatements('schema');
-    $seed = importStatements('seed');
+    $schema = [...PawCare\Deploy\freshStatements('schema'), ...array_values(clinicalObjectDefinitions())];
+    $seed = PawCare\Deploy\freshStatements('seed');
     expect(function_exists('proc_open'), 'PHP process support required');
     $server->query('SELECT COUNT(*) FROM information_schema.innodb_lock_waits')->fetchColumn();
     loadEngine();
-    echo "Preflight OK: test DB absent, 18 local CREATE TABLE and 16 local INSERT statements\n";
+    echo "Preflight OK: test DB absent, 18 tables, 8 enforcement objects, 18 seed statements\n";
     if ($mode === '--preflight') {
         exit(0);
     }
@@ -112,6 +79,7 @@ try {
     $server->exec('CREATE DATABASE pawcare_v2_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
     unset($server);
     $pdo = connection();
+    $pdo->exec("SET SESSION sql_mode='STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,NO_ENGINE_SUBSTITUTION'");
     $observer = connection();
     $parent = (int) $pdo->query('SELECT CONNECTION_ID()')->fetchColumn();
     $key = 'pawcare_v2_test:' . bin2hex(random_bytes(16));
@@ -120,6 +88,7 @@ try {
         guard($pdo);
         $pdo->exec($sql);
     }
+    verifyClinicalObjects($pdo);
     guard($pdo);
     $pdo->beginTransaction();
     foreach ($seed as $sql) {

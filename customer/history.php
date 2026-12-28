@@ -1,132 +1,149 @@
 <?php
 $pageTitle = 'Medical History';
 require_once __DIR__ . '/../includes/auth_guard.php';
+require_once __DIR__ . '/../includes/clinical_documentation.php';
 requireRole('customer');
-
-$customerId = (int) $_SESSION['user_id'];
-$selectedPetId = (int) ($_GET['pet_id'] ?? 0);
-
-// Fetch customer's pets for filter dropdown
-$petsStmt = $pdo->prepare("
-    SELECT pet_id, name, species
-    FROM pets
-    WHERE owner_id = :owner_id
-    ORDER BY name ASC
-");
-$petsStmt->execute(['owner_id' => $customerId]);
-$pets = $petsStmt->fetchAll();
-
-$query = "
-    SELECT
-        mr.record_id,
-        mr.appt_id,
-        mr.exam_date,
-        mr.weight_kg,
-        mr.symptoms,
-        mr.diagnosis,
-        mr.treatment,
-        mr.vaccine_name,
-        mr.next_vaccination_date,
-        p.name AS pet_name,
-        p.species AS pet_species,
-        v.full_name AS vet_name
-    FROM medical_records mr
-    INNER JOIN pets p ON mr.pet_id = p.pet_id
-    INNER JOIN users v ON mr.vet_id = v.user_id
-    WHERE p.owner_id = :owner_id
-";
-$params = ['owner_id' => $customerId];
-
-if ($selectedPetId > 0) {
-    $query .= " AND p.pet_id = :pet_id";
-    $params['pet_id'] = $selectedPetId;
+header('Cache-Control: no-store');
+if (!in_array($_SERVER['REQUEST_METHOD'], ['GET', 'HEAD'], true)) {
+    header('Allow: GET, HEAD');
+    http_response_code(405);
+    exit('This page is read-only.');
 }
 
-$query .= " ORDER BY mr.exam_date DESC, mr.record_id DESC";
+$customerId = (int) $_SESSION['user_id'];
+$filter = $_GET['pet_id'] ?? '0';
+if (!is_string($filter) || !preg_match('/^(0|[1-9][0-9]{0,9})$/D', $filter) || $filter > 4294967295) {
+    http_response_code(400);
+    exit('Invalid pet filter.');
+}
+$selectedPetId = (int) $filter;
+$pets = bookingQuery($pdo, 'SELECT pet_id, name, species, is_active FROM pets
+    WHERE owner_id = ? ORDER BY is_active DESC, name, pet_id', [$customerId])->fetchAll();
 
-$stmt = $pdo->prepare($query);
-$stmt->execute($params);
-$records = $stmt->fetchAll();
-
+// Archived patients retain their history. Do not select internal clinical notes,
+// appointment notes, drafts or amendment data for the owner view.
+$sql = 'SELECT m.appt_id, m.record_id, m.exam_date, m.diagnosis, m.treatment, m.weight_kg,
+               p.name AS pet_name, p.species, p.breed, p.is_active, v.full_name AS vet_name
+        FROM medical_records m
+        JOIN appointments a ON a.appt_id = m.appt_id
+        JOIN pets p ON p.pet_id = a.pet_id AND p.owner_id = a.customer_id
+        JOIN users v ON v.user_id = m.vet_id
+        WHERE a.customer_id = ? AND m.finalised_at IS NOT NULL';
+$params = [$customerId];
+if ($selectedPetId) {
+    $sql .= ' AND p.pet_id = ?';
+    $params[] = $selectedPetId;
+}
+$rows = bookingQuery($pdo, $sql . ' ORDER BY m.exam_date DESC, m.record_id DESC', $params);
+$records = withClinicalDocuments($pdo, array_column($rows->fetchAll(), null, 'appt_id'));
+$today = date('Y-m-d');
+$upcoming = [];
+foreach ($records as $record) {
+    foreach ($record['vaccinations'] ?? [] as $dose) {
+        if ($dose['next_due_date'] !== null && $dose['next_due_date'] >= $today) {
+            $upcoming[] = $dose + ['pet' => $record['pet_name'], 'appt_id' => $record['appt_id']];
+        }
+    }
+}
+usort($upcoming, fn($a, $b) => $a['next_due_date'] <=> $b['next_due_date']);
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-  <h3 class="mb-0">Pet Medical History</h3>
-
-  <?php if (!empty($pets)): ?>
-    <form method="GET" action="" class="d-flex align-items-center gap-2">
-      <select name="pet_id" class="form-select form-select-sm" style="width: 180px;" onchange="this.form.submit()">
-        <option value="0">All My Pets</option>
+<div class="row align-items-center g-3 mb-4">
+  <div class="col-md">
+    <h3 class="mb-1">Pet Medical History</h3>
+    <div class="text-muted small">Finalized examinations and care instructions</div>
+  </div>
+  <?php if ($pets): ?>
+    <form method="get" class="col-md-6 col-lg-5 col-xl-4 d-flex gap-2">
+      <label class="visually-hidden" for="pet-filter">Filter by pet</label>
+      <select id="pet-filter" name="pet_id" class="form-select" style="min-width: 0">
+        <option value="0">All my pets</option>
         <?php foreach ($pets as $pet): ?>
-          <?php $pid = (int) $pet['pet_id']; ?>
-          <option value="<?= $pid ?>" <?= ($selectedPetId === $pid) ? 'selected' : '' ?>>
-            <?= htmlspecialchars($pet['name']) ?> (<?= htmlspecialchars($pet['species']) ?>)
+          <option value="<?= (int) $pet['pet_id'] ?>" <?= $selectedPetId === $pet['pet_id'] ? 'selected' : '' ?>>
+            <?= htmlspecialchars($pet['name'] . ' (' . $pet['species'] . ')') ?><?= $pet['is_active'] ? '' : ' · Archived' ?>
           </option>
         <?php endforeach; ?>
       </select>
+      <button class="btn btn-outline-primary" type="submit">Filter</button>
     </form>
   <?php endif; ?>
 </div>
 
-<?php if (empty($records)): ?>
-  <div class="card shadow-sm">
-    <div class="card-body p-4 text-center text-muted">
-      No medical records found yet. Once a veterinarian completes an examination for your pet, the record will appear here.
-    </div>
-  </div>
-<?php else: ?>
-  <div class="row g-3">
-    <?php foreach ($records as $rec): ?>
-      <div class="col-12">
-        <div class="card shadow-sm">
-          <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <div>
-              <strong><?= htmlspecialchars($rec['pet_name']) ?></strong>
-              <span class="text-muted small">(<?= htmlspecialchars($rec['pet_species']) ?>)</span>
-              &middot; Exam Date: <span class="fw-semibold"><?= htmlspecialchars($rec['exam_date']) ?></span>
-              &middot; <span class="text-muted small">Dr. <?= htmlspecialchars($rec['vet_name']) ?></span>
-            </div>
-            <span class="badge bg-light text-dark border">Appt #<?= (int) $rec['appt_id'] ?></span>
-          </div>
-          <div class="card-body">
-            <div class="row g-3">
-              <div class="col-md-4">
-                <div class="small text-muted">Diagnosis</div>
-                <div class="fw-semibold"><?= nl2br(htmlspecialchars($rec['diagnosis'])) ?></div>
-              </div>
-              <div class="col-md-4">
-                <div class="small text-muted">Treatment / Prescription</div>
-                <div><?= nl2br(htmlspecialchars($rec['treatment'])) ?></div>
-              </div>
-              <div class="col-md-4">
-                <div class="small text-muted">Symptoms &amp; Weight</div>
-                <div><?= !empty($rec['symptoms']) ? nl2br(htmlspecialchars($rec['symptoms'])) : '<span class="text-muted">—</span>' ?></div>
-                <?php if ($rec['weight_kg'] !== null): ?>
-                  <div class="small text-muted mt-1">Weight recorded: <strong><?= htmlspecialchars($rec['weight_kg']) ?> kg</strong></div>
-                <?php endif; ?>
-              </div>
-
-              <?php if (!empty($rec['vaccine_name']) || !empty($rec['next_vaccination_date'])): ?>
-                <div class="col-12">
-                  <div class="p-2 px-3 bg-info-subtle text-info-emphasis rounded small d-flex flex-wrap justify-content-between align-items-center gap-2">
-                    <div>
-                      <strong>Vaccine:</strong> <?= htmlspecialchars($rec['vaccine_name'] ?? 'Not specified') ?>
-                    </div>
-                    <?php if (!empty($rec['next_vaccination_date'])): ?>
-                      <div>
-                        <strong>Next Vaccination Due:</strong> <?= htmlspecialchars($rec['next_vaccination_date']) ?>
-                      </div>
-                    <?php endif; ?>
-                  </div>
-                </div>
-              <?php endif; ?>
-            </div>
-          </div>
-        </div>
-      </div>
-    <?php endforeach; ?>
+<?php if (!$records): ?>
+  <div class="card shadow-sm p-4 text-center text-muted">
+    <h4 class="h5">No finalized records yet</h4>
+    <p class="mb-0">Examinations appear here once your veterinarian finalizes them.</p>
+    <?php if ($selectedPetId): ?><a class="mt-2" href="history.php">Show all my pets</a><?php endif; ?>
   </div>
 <?php endif; ?>
 
+<?php if ($upcoming): ?>
+  <section class="card shadow-sm mb-4 text-break">
+    <h4 class="card-header h6">Upcoming vaccination dates</h4>
+    <ul class="list-group list-group-flush">
+      <?php foreach ($upcoming as $due): ?>
+        <li class="list-group-item d-flex flex-wrap align-items-center gap-2 py-3">
+          <strong><?= htmlspecialchars($due['next_due_date']) ?></strong>
+          <span class="me-auto"><?= htmlspecialchars($due['pet'] . ' · ' . $due['vaccine_name']) ?></span>
+          <a href="#exam-<?= (int) $due['appt_id'] ?>">View exam</a>
+        </li>
+      <?php endforeach; ?>
+    </ul>
+  </section>
+<?php endif; ?>
+
+<?php foreach ($records as $record): ?>
+  <article class="card shadow-sm mb-3 text-break" id="exam-<?= (int) $record['appt_id'] ?>">
+    <div class="card-header d-flex flex-wrap align-items-center gap-2">
+      <div class="me-auto">
+        <h4 class="h5 mb-1"><?= htmlspecialchars($record['pet_name']) ?>
+          <?php if (!$record['is_active']): ?><span class="badge bg-secondary">Archived</span><?php endif; ?>
+        </h4>
+        <div class="small text-muted">
+          <?= htmlspecialchars(implode(' · ', array_filter([$record['species'], $record['breed']]))) ?>
+          <?php if ($record['weight_kg'] !== null): ?> · <?= htmlspecialchars($record['weight_kg']) ?> kg at exam<?php endif; ?>
+        </div>
+      </div>
+      <div>
+        <strong>Exam <?= htmlspecialchars($record['exam_date']) ?></strong>
+        <div class="small text-muted"><?= htmlspecialchars($record['vet_name']) ?></div>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="row g-3">
+        <?php foreach (['diagnosis' => 'Diagnosis', 'treatment' => 'Treatment'] as $field => $title): ?>
+          <section class="col-md-6">
+            <h5 class="h6"><?= $title ?></h5>
+            <?= nl2br(htmlspecialchars($record[$field])) ?>
+          </section>
+        <?php endforeach; ?>
+      </div>
+      <?php if (!empty($record['prescriptions'])): ?>
+        <h5 class="h6 border-top pt-3 mt-3">Prescriptions</h5>
+        <?php foreach ($record['prescriptions'] as $rx): ?>
+          <div class="mt-2">
+            <strong><?= htmlspecialchars($rx['medication_name']) ?></strong>
+            <div><?= htmlspecialchars(implode(' · ', [$rx['dosage'], $rx['frequency'], $rx['duration']])) ?></div>
+            <?php if ($rx['instructions'] !== null): ?>
+              <div class="small text-muted"><?= nl2br(htmlspecialchars($rx['instructions'])) ?></div>
+            <?php endif; ?>
+          </div>
+        <?php endforeach; ?>
+      <?php endif; ?>
+      <?php if (!empty($record['vaccinations'])): ?>
+        <h5 class="h6 border-top pt-3 mt-3">Vaccinations</h5>
+        <?php foreach ($record['vaccinations'] as $dose): ?>
+          <div class="mt-2 d-flex flex-wrap gap-2">
+            <strong><?= htmlspecialchars($dose['vaccine_name']) ?></strong>
+            <span>Given <?= htmlspecialchars($dose['administered_at']) ?></span>
+            <?php if ($dose['next_due_date'] !== null): ?>
+              <span>Next due <?= htmlspecialchars($dose['next_due_date']) ?></span>
+            <?php endif; ?>
+          </div>
+        <?php endforeach; ?>
+      <?php endif; ?>
+    </div>
+  </article>
+<?php endforeach; ?>
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

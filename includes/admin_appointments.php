@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/booking.php';
+require_once __DIR__ . '/clinical_documentation.php';
 
 const ADMIN_VISIT_TRANSITIONS = [
     'Pending' => ['Confirmed', 'Cancelled'],
@@ -29,14 +30,15 @@ function adminAssignmentState(?int $vetId, array $items): array
 
 function adminAppointmentList(PDO $pdo): array
 {
+    $classification = hasVaccinationSnapshots($pdo) ? 's.is_vaccination,' : '';
     // Group by service before adding prices. A service can have several past reservations.
     $rows = $pdo->query("
         SELECT a.appt_id, a.status, a.start_at, a.end_at, a.vet_id, a.customer_notes,
                a.start_at < CURRENT_TIMESTAMP AS started,
                c.full_name AS customer, c.phone, p.name AS pet, p.species, p.breed,
                pref.full_name AS preference, assigned.full_name AS assigned,
-               s.id, s.service_name, s.unit_price, s.duration_minutes, s.requires_vet,
-               s.status AS service_status, s.start_at AS service_start, s.end_at AS service_end,
+               s.id, s.service_name, s.unit_price, s.duration_minutes, s.requires_vet, $classification
+               s.status AS service_status, s.cancellation_reason, s.start_at AS service_start, s.end_at AS service_end,
                r.reservation_id, r.start_at AS reserved_from, r.end_at AS reserved_to, r.released_at,
                t.name AS resource_name, t.vet_id AS reserved_vet_id, v.full_name AS reserved_vet
         FROM appointments a
@@ -85,7 +87,8 @@ function lockAdminVisit(PDO $pdo, int $id, ?int $requestedVet): array
 {
     $visitSql = 'SELECT appt_id, customer_id, pet_id, start_at, end_at, status, vet_id,
         WEEKDAY(start_at) + 1 AS weekday FROM appointments WHERE appt_id = ?';
-    $itemsSql = 'SELECT s.id, s.service_id, s.status, s.requires_vet, s.resource_type,
+    $classification = hasVaccinationSnapshots($pdo) ? 's.is_vaccination,' : '';
+    $itemsSql = 'SELECT s.id, s.service_id, s.status, s.requires_vet, s.resource_type,' . $classification . '
         s.start_at, s.end_at, s.completed_by, r.reservation_id, r.resource_id,
         r.start_at AS reserved_from, r.end_at AS reserved_to
         FROM appointment_services s LEFT JOIN resource_reservations r ON r.active_service_id = s.id
@@ -214,9 +217,17 @@ function syncAdminReservations(PDO $pdo, array $visit, array $items, array $reso
     return $moved;
 }
 
+function allServicesCancelled(array $statuses): bool
+{
+    return $statuses !== [] && !array_diff($statuses, ['Cancelled']);
+}
+
 function finishAdminVisit(PDO $pdo, array $visit, array $items, string $target): void
 {
     $complete = $target === 'Completed';
+    if ($complete && allServicesCancelled(array_column($items, 'status'))) {
+        throw new BookingUnavailable('All services were cancelled. This visit cannot be completed or billed.');
+    }
     $clinical = false;
     foreach ($items as $s) {
         if ($complete && !in_array($s['status'], ['Completed', 'Cancelled'], true)) {
@@ -229,13 +240,23 @@ function finishAdminVisit(PDO $pdo, array $visit, array $items, string $target):
             }
         }
     }
-    if ($clinical && !bookingQuery($pdo, "SELECT record_id FROM medical_records
-        WHERE appt_id = ? AND vet_id = ? AND finalised_at IS NOT NULL
-        AND TRIM(diagnosis) <> '' AND TRIM(treatment) <> '' LOCK IN SHARE MODE",
-        [$visit['appt_id'], $visit['vet_id']])->fetchColumn()) {
-        throw new BookingUnavailable('The assigned veterinarian must finalize the medical record first.');
+    if ($clinical) {
+        $id = $visit['appt_id'];
+        $record = bookingQuery($pdo, "SELECT record_id, appt_id FROM medical_records
+            WHERE appt_id = ? AND vet_id = ? AND finalised_at IS NOT NULL
+            AND TRIM(diagnosis) <> '' AND TRIM(treatment) <> '' FOR UPDATE", [$id, $visit['vet_id']])->fetch();
+        if (!$record) {
+            throw new BookingUnavailable('The assigned veterinarian must finalize the medical record first.');
+        }
+        if (hasVaccinationSnapshots($pdo)) {
+            $record = withClinicalDocuments($pdo, [$id => $record], true)[$id];
+            $issue = clinicalFinalizationIssue($items, $visit['vet_id'], $record, true);
+            if ($issue !== null) {
+                throw new BookingUnavailable($issue);
+            }
+        }
     }
-    if (!$complete) {
+    if (!$complete && in_array('Pending', array_column($items, 'status'), true)) {
         $reason = $target === 'No-show' ? 'Appointment no-show' : 'Cancelled by administrator';
         bookingQuery($pdo, "UPDATE appointment_services SET status = 'Cancelled', cancellation_reason = ?
             WHERE appt_id = ? AND status = 'Pending'", [$reason, $visit['appt_id']]);
@@ -249,11 +270,23 @@ function finishAdminVisit(PDO $pdo, array $visit, array $items, string $target):
 
 // Reassignment changes capacity, not status. Pending assignments stay provisional.
 function updateAdminAppointment(PDO $pdo, int $id, string $expected, string $target, ?int $vetId,
-    ?array $expectedAssignment = null): void
+    ?array $expectedAssignment = null, ?string $closureReason = null): void
 {
     requireRole('admin');
     verifyCsrf();
     $admin = (int) $_SESSION['user_id'];
+    // Only the explicit CL07 action supplies a reason. Ordinary cancellation
+    // stays limited to the transitions in ADMIN_VISIT_TRANSITIONS.
+    if ($closureReason !== null) {
+        if ($target !== 'Cancelled' || $vetId !== null || $expectedAssignment !== null) {
+            throw new BookingUnavailable('Invalid appointment closure request.');
+        }
+        if (strlen($closureReason) > 65535 || str_contains($closureReason, "\0")
+            || !preg_match('/\p{L}.*\p{L}/us', $closureReason)) {
+            throw new BookingUnavailable('Enter a reason explaining why this appointment is being closed.');
+        }
+        $closureReason = trim($closureReason);
+    }
     if ($pdo->inTransaction()) {
         throw new LogicException('Appointment changes require their own transaction.');
     }
@@ -273,7 +306,11 @@ function updateAdminAppointment(PDO $pdo, int $id, string $expected, string $tar
             && $expectedAssignment !== adminAssignmentState($visit['vet_id'], $items))) {
             throw new BookingUnavailable(ADMIN_STALE_VISIT);
         }
-        if ($reassign
+        if ($closureReason !== null) {
+            if ($old !== 'In progress' || !allServicesCancelled(array_column($items, 'status'))) {
+                throw new BookingUnavailable('Closure requires a visit in progress with at least one service and all services cancelled.');
+            }
+        } elseif ($reassign
             ? !in_array($old, ['Pending','Confirmed'], true) || $vetId === null
             : !in_array($target, ADMIN_VISIT_TRANSITIONS[$old] ?? [], true)) {
             throw new BookingUnavailable('This action is unavailable for the current appointment status.');
@@ -317,8 +354,8 @@ function updateAdminAppointment(PDO $pdo, int $id, string $expected, string $tar
             }
         }
         if (!$reassign) {
-            bookingQuery($pdo, 'INSERT INTO appointment_status_history (appt_id, old_status, new_status, changed_by)
-                VALUES (?, ?, ?, ?)', [$id, $old, $target, $admin]);
+            bookingQuery($pdo, 'INSERT INTO appointment_status_history (appt_id, old_status, new_status, changed_by, reason)
+                VALUES (?, ?, ?, ?, ?)', [$id, $old, $target, $admin, $closureReason]);
         }
         $pdo->commit();
     } catch (Throwable $e) {

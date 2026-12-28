@@ -1,5 +1,5 @@
 <?php
-require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/database.php';
 require_once __DIR__ . '/csrf.php';
 
 $pageTitle = $pageTitle ?? 'Pet Care & Veterinary Services';

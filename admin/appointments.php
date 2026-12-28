@@ -1,6 +1,7 @@
 <?php
 $pageTitle = 'Manage Appointments';
-require_once __DIR__ . '/../includes/admin_appointments.php';
+require_once __DIR__ . '/../includes/service_execution.php';
+require_once __DIR__ . '/../includes/classification_review.php';
 requireRole('admin');
 header('Cache-Control: no-store');
 
@@ -11,19 +12,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $vet = $_POST['vet_id'] ?? '';
     $expected = $_POST['expected_status'] ?? '';
     $target = $_POST['status'] ?? '';
+    $action = $_POST['action'] ?? '';
+    $itemId = $_POST['appointment_service_id'] ?? '';
+    $serviceStatus = $_POST['expected_service_status'] ?? '';
+    $reason = $_POST['cancellation_reason'] ?? '';
     $validId = static fn($value) => is_string($value) && preg_match('/^[1-9][0-9]{0,9}$/D', $value)
         && $value <= 4294967295;
-    if (($_POST['action'] ?? '') !== 'update_appt' || !$validId($id) || ($vet !== '' && !$validId($vet))
-        || !is_string($expected) || !is_string($target) || $expected === '' || $target === '') {
+    if (!in_array($action, ['update_appt', 'update_service', 'close_cancelled_visit', 'review_classification'], true) || !$validId($id)
+        || ($action === 'review_classification' && (!$validId($itemId) || $target !== '' || $vet !== ''))
+        || ($vet !== '' && !$validId($vet))
+        || ($action === 'close_cancelled_visit' && ($expected !== 'In progress' || $target !== 'Cancelled'
+            || !is_string($reason) || $vet !== '' || $itemId !== '' || $serviceStatus !== ''))
+        || ($action === 'update_service' && (!$validId($itemId) || $expected !== 'In progress'
+            || !is_string($serviceStatus) || !is_string($reason) || $vet !== ''))
+        || !is_string($expected) || !is_string($target) || $expected === ''
+        || ($action !== 'review_classification' && $target === '')) {
         http_response_code(400);
         exit('Invalid appointment request.');
     }
     try {
-        updateAdminAppointment($pdo, (int) $id, $expected, $target, $vet === '' ? null : (int) $vet, [
-            'vet_id' => $_POST['expected_vet_id'] ?? null,
-            'reservations' => $_POST['expected_reservations'] ?? null,
-        ]);
-        $message = $target === 'reassign' ? 'Veterinarian reservation updated.' : "Status changed to $target.";
+        if ($action === 'review_classification') {
+            resolveHistoricalClassification($pdo, reviewerConnection($pdo), (int) $id, (int) $itemId, $_POST);
+            $message = 'Historical classification resolved and audited.';
+        } elseif ($action === 'close_cancelled_visit') {
+            updateAdminAppointment($pdo, (int) $id, $expected, 'Cancelled', null, closureReason: $reason);
+            $message = 'Visit closed as cancelled. All remaining reservations have been released.';
+        } elseif ($action === 'update_service') {
+            updateAppointmentService($pdo, (int) $id, (int) $itemId, $serviceStatus, $target, $reason);
+            $message = "Service status changed to $target.";
+        } else {
+            updateAdminAppointment($pdo, (int) $id, $expected, $target, $vet === '' ? null : (int) $vet, [
+                'vet_id' => $_POST['expected_vet_id'] ?? null,
+                'reservations' => $_POST['expected_reservations'] ?? null,
+            ]);
+            $message = $target === 'reassign' ? 'Veterinarian reservation updated.' : "Status changed to $target.";
+        }
         $_SESSION['admin_visit_notice'][$adminId] = ['success', $message, (int) $id];
     } catch (BookingUnavailable $e) {
         $_SESSION['admin_visit_notice'][$adminId] = ['danger', $e->getMessage(), (int) $id];
@@ -35,6 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $notice = $_SESSION['admin_visit_notice'][$adminId] ?? null;
 unset($_SESSION['admin_visit_notice'][$adminId]);
 $visits = adminAppointmentList($pdo);
+$canReview = classificationReviewEnabled($pdo);
 $vets = $pdo->query("SELECT u.user_id, u.full_name FROM users u
     JOIN service_resources t ON t.vet_id = u.user_id AND t.resource_type = 'vet' AND t.is_active = 1
     WHERE u.role = 'vet' AND u.status = 'active' ORDER BY u.full_name, u.user_id")->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -48,13 +72,22 @@ $labels = [
     'Completed' => 'Complete visit', 'Cancelled' => 'Cancel visit', 'No-show' => 'Mark no-show',
 ];
 
-function adminVisitFields(int $id, string $status): void
+function adminVisitFields(int $id, string $status, string $action = 'update_appt'): void
 {
     echo csrfField();
     ?>
-    <input type="hidden" name="action" value="update_appt">
+    <input type="hidden" name="action" value="<?= htmlspecialchars($action) ?>">
     <input type="hidden" name="appt_id" value="<?= $id ?>">
     <input type="hidden" name="expected_status" value="<?= htmlspecialchars($status) ?>">
+    <?php
+}
+
+function adminServiceFields(int $id, array $item): void
+{
+    adminVisitFields($id, 'In progress', 'update_service');
+    ?>
+    <input type="hidden" name="appointment_service_id" value="<?= (int) $item['id'] ?>">
+    <input type="hidden" name="expected_service_status" value="<?= htmlspecialchars($item['service_status']) ?>">
     <?php
 }
 
@@ -72,7 +105,8 @@ require_once __DIR__ . '/../includes/header.php';
 <?php foreach ($visits as $id => $visit): ?>
   <?php
   $status = $visit['status'];
-  $choices = ADMIN_VISIT_TRANSITIONS[$status] ?? [];
+  $allCancelled = $status === 'In progress' && allServicesCancelled(array_column($visit['services'], 'service_status'));
+  $choices = $allCancelled ? [] : (ADMIN_VISIT_TRANSITIONS[$status] ?? []);
   $pickVet = $visit['clinical'] && in_array($status, ['Pending', 'Confirmed'], true);
   $selected = $status === 'Pending' ? $visit['provisional'] : $visit['vet_id'];
   ?>
@@ -116,13 +150,44 @@ require_once __DIR__ . '/../includes/header.php';
           <?php foreach ($visit['services'] as $item): ?>
             <div class="d-flex justify-content-between gap-2 mb-2">
               <div>
-                <div class="fw-semibold"><?= htmlspecialchars($item['service_name']) ?></div>
+                <div class="fw-semibold">
+                  <?= htmlspecialchars($item['service_name']) ?>
+                  <span class="badge bg-<?= $badges[$item['service_status']] ?? 'secondary' ?>">
+                    <?= htmlspecialchars($item['service_status']) ?>
+                  </span>
+                </div>
                 <div class="small text-muted">
                   <?= date('H:i', strtotime($item['service_start'])) ?> – <?= date('H:i', strtotime($item['service_end'])) ?>
-                  · <?= (int) $item['duration_minutes'] ?> min · <?= htmlspecialchars($item['service_status']) ?>
+                  · <?= (int) $item['duration_minutes'] ?> min
                 </div>
                 <?php if (!$item['reservations']): ?>
                   <div class="small text-muted">No reservation</div>
+                <?php endif; ?>
+                <?php if ($item['requires_vet'] && array_key_exists('is_vaccination', $item) && $item['is_vaccination'] === null): ?>
+                  <?php $sid = (int) $item['id']; ?>
+                  <div class="small fw-semibold text-danger mt-2">Vaccination classification unresolved · Service #<?= $sid ?></div>
+                  <?php if ($canReview): ?>
+                    <details class="mt-1">
+                      <summary class="small">Review historical classification</summary>
+                      <form method="post" class="mt-2" onsubmit="return confirm('Record this permanent classification and audit the decision?')">
+                        <?php adminVisitFields($id, $status, 'review_classification'); ?>
+                        <input type="hidden" name="appointment_service_id" value="<?= $sid ?>">
+                        <input type="hidden" name="expected_classification" value="unknown">
+                        <p class="small">Use verified booking evidence. Leave unresolved if uncertain.</p>
+                        <label class="form-label" for="class-<?= $sid ?>">Booked service type</label>
+                        <select id="class-<?= $sid ?>" class="form-select mb-2" name="classification" required>
+                          <option value="">Choose</option><option value="1">Vaccination</option><option value="0">Other clinical service</option>
+                        </select>
+                        <label class="form-label" for="source-<?= $sid ?>">Evidence reference</label>
+                        <input class="form-control mb-2" id="source-<?= $sid ?>" name="evidence" maxlength="500" required>
+                        <label class="form-label" for="review-<?= $sid ?>">Decision reason</label>
+                        <textarea class="form-control mb-2" id="review-<?= $sid ?>" name="reason" maxlength="1000" required></textarea>
+                        <button class="btn btn-outline-primary btn-sm">Resolve permanently</button>
+                      </form>
+                    </details>
+                  <?php else: ?>
+                    <div class="small text-muted">Restricted reviewer access required.</div>
+                  <?php endif; ?>
                 <?php endif; ?>
                 <?php foreach ($item['reservations'] as $r): ?>
                   <div class="small <?= $r['released_at'] ? 'text-muted' : 'fw-semibold' ?>">
@@ -130,6 +195,34 @@ require_once __DIR__ . '/../includes/header.php';
                     · <?= date('H:i', strtotime($r['reserved_from'])) ?> – <?= date('H:i', strtotime($r['reserved_to'])) ?>
                   </div>
                 <?php endforeach; ?>
+                <?php if ($item['service_status'] === 'Cancelled' && !$item['requires_vet']): ?>
+                  <div class="small text-muted">Reason for cancellation · <?= htmlspecialchars($item['cancellation_reason']) ?></div>
+                <?php endif; ?>
+                <?php if ($status === 'In progress' && isset(SERVICE_TRANSITIONS[$item['service_status']])): ?>
+                  <?php if ($item['requires_vet']): ?>
+                    <div class="small text-muted mt-1">Only the assigned veterinarian can update this service.</div>
+                  <?php else: ?>
+                    <?php $pending = $item['service_status'] === 'Pending'; ?>
+                    <div class="d-flex flex-wrap align-items-start gap-2 mt-2 mb-2">
+                      <form method="post">
+                        <?php adminServiceFields($id, $item); ?>
+                        <button class="btn btn-sm btn-primary" name="status" value="<?= $pending ? 'In progress' : 'Completed' ?>">
+                          <?= $pending ? 'Start service' : 'Complete service' ?>
+                        </button>
+                      </form>
+                      <details class="mw-100">
+                        <summary class="small text-danger py-1">Cancel service</summary>
+                        <form method="post" class="mt-1">
+                          <?php adminServiceFields($id, $item); ?>
+                          <label class="form-label small" for="reason-<?= (int) $item['id'] ?>">Reason for cancellation</label>
+                          <textarea id="reason-<?= (int) $item['id'] ?>" name="cancellation_reason" required
+                            class="form-control form-control-sm mb-2" rows="2"></textarea>
+                          <button class="btn btn-sm btn-outline-danger" name="status" value="Cancelled">Confirm cancellation</button>
+                        </form>
+                      </details>
+                    </div>
+                  <?php endif; ?>
+                <?php endif; ?>
               </div>
               <span class="<?= $item['service_status'] === 'Cancelled' ? 'text-muted text-decoration-line-through' : '' ?>">
                 $<?= number_format((float) $item['unit_price'], 2) ?>
@@ -143,7 +236,20 @@ require_once __DIR__ . '/../includes/header.php';
         </div>
       </div>
 
-      <?php if ($status === 'In progress'): ?>
+      <?php if ($allCancelled): ?>
+        <form method="post" class="border-top mt-3 pt-3">
+          <?php adminVisitFields($id, $status, 'close_cancelled_visit'); ?>
+          <p class="small text-muted mb-2">
+            All services were cancelled. Closing this visit releases the remaining reservations without billing.
+          </p>
+          <label class="form-label small" for="closure-<?= (int) $id ?>">Reason for cancelling the appointment</label>
+          <div class="d-flex flex-wrap align-items-end gap-2">
+            <textarea id="closure-<?= (int) $id ?>" name="cancellation_reason" required
+              class="form-control form-control-sm" rows="2"></textarea>
+            <button class="btn btn-sm btn-outline-danger" name="status" value="Cancelled">Close visit as cancelled</button>
+          </div>
+        </form>
+      <?php elseif ($status === 'In progress'): ?>
         <p class="small text-muted mt-3 mb-0">
           Complete or cancel each service before closing the visit.
           <?php if ($visit['clinical']): ?>The assigned veterinarian must finalize the medical record for completed clinical work.<?php endif; ?>

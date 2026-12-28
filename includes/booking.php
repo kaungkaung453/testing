@@ -39,16 +39,19 @@ function createBooking(PDO $pdo, int $petId, array $serviceIds, string $slot,
         $plan = planBooking($pdo, $customerId, $petId, $serviceIds, $slot, $preferredVetId, true);
         bookingStart($slot); // Lock waits may have consumed the remaining lead time.
         bookingQuery($pdo, "INSERT INTO appointments
-            (customer_id, pet_id, preferred_vet_id, vet_id, start_at, end_at, status, customer_notes)
-            VALUES (?, ?, ?, NULL, ?, ?, 'Pending', ?)", [
+            (customer_id, pet_id, preferred_vet_id, start_at, end_at, customer_notes)
+            VALUES (?, ?, ?, ?, ?, ?)", [
             $customerId, $petId, $plan['preferred_vet_id'], $plan['start_at'], $plan['end_at'],
             $notes === '' ? null : $notes,
         ]);
         $apptId = (int) $pdo->lastInsertId();
+        $migrated = hasVaccinationSnapshots($pdo);
+        $column = $migrated ? ', is_vaccination' : '';
+        $parameter = $migrated ? ', ?' : '';
         $insertService = $pdo->prepare("INSERT INTO appointment_services
             (appt_id, service_id, service_name, unit_price, duration_minutes, requires_vet,
-             resource_type, start_at, end_at, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending')");
+             resource_type, start_at, end_at$column)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?$parameter)");
         $reserve = $pdo->prepare('INSERT INTO resource_reservations
             (appointment_service_id, resource_id, start_at, end_at) VALUES (?, ?, ?, ?)');
 
@@ -56,6 +59,7 @@ function createBooking(PDO $pdo, int $petId, array $serviceIds, string $slot,
             $insertService->execute([
                 $apptId, $s['service_id'], $s['service_name'], $s['unit_price'], $s['duration_minutes'],
                 $s['requires_vet'], $s['resource_type'], $s['start_at'], $s['end_at'],
+                ...($migrated ? [$s['is_vaccination']] : []),
             ]);
             $reserve->execute([$pdo->lastInsertId(), $s['resource_id'], $s['start_at'], $s['end_at']]);
         }
