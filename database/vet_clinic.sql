@@ -44,8 +44,8 @@ CREATE TABLE `appointments` (
 --
 
 INSERT INTO `appointments` (`appt_id`, `customer_id`, `pet_id`, `vet_id`, `appt_date`, `time_slot`, `status`, `customer_notes`, `created_at`) VALUES
-(1, 4, 2, 2, '2026-12-19', '13:30', 'Completed', 'big dick', '2026-12-17 09:19:25'),
-(2, 4, 2, 2, '2026-12-19', '13:30', 'Confirmed', 'big dick', '2026-12-17 09:20:00'),
+(1, 4, 2, 2, '2026-12-19', '13:30', 'Completed', 'Yearly check-up', '2026-12-17 09:19:25'),
+(2, 4, 2, 2, '2026-12-19', '13:30', 'Confirmed', 'Yearly check-up', '2026-12-17 09:20:00'),
 (3, 4, 1, NULL, '2026-12-24', '08:30', 'Cancelled', 'illness', '2026-12-17 09:26:26'),
 (4, 4, 3, NULL, '2026-12-18', '16:30', 'Pending', NULL, '2026-12-17 09:48:42'),
 (5, 4, 2, 3, '2026-12-19', '13:30', 'Confirmed', NULL, '2026-12-17 09:53:51'),
@@ -153,7 +153,7 @@ CREATE TABLE `pets` (
 INSERT INTO `pets` (`pet_id`, `owner_id`, `name`, `species`, `breed`, `gender`, `dob`, `weight_kg`, `notes`, `created_at`) VALUES
 (1, 4, 'Milo', 'Dog', 'Golden Retriever', 'Male', '2024-03-15', 18.50, NULL, '2026-12-16 16:49:27'),
 (2, 4, 'Luna', 'Cat', 'British Shorthair', 'Female', '2025-01-10', 4.20, NULL, '2026-12-16 16:49:27'),
-(3, 4, 'Ball Lay', 'Dog', 'Dragonial', 'Unknown', '1988-12-12', 120.00, 'ball ma shi', '2026-12-17 09:45:46');
+(3, 4, 'Biscuit', 'Dog', 'Dragonial', 'Unknown', '1988-12-12', 120.00, 'Sample pet', '2026-12-17 09:45:46');
 
 -- --------------------------------------------------------
 
